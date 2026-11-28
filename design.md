@@ -524,3 +524,8 @@ layout kind, ordered column headings and selected column. The editor checks
 the displayed revision and resolves a unique group in the Markdown before
 placing the caret. It does not search for matching bullet text, write, or
 create an undo entry. Presentation and exported slides keep their normal behavior.
+Formatted uses the same region order for its editor-only position labels.
+On a full slide preview rebuild with Follow enabled and the editor in control,
+the frame receives the source heading targets before Reveal is ready. It
+restores the target before showing its slides. Saved session positions and
+independent preview navigation still take precedence when not following an edit.

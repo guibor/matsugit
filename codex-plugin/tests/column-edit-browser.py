@@ -17,6 +17,10 @@ def exercise(page, frame):
         helpers['wait'](frame, 'window.matsugitWorkspace?.state.rendered && '
             '!matsugitWorkspace.state.rendering && document.getElementById("preview-stale").hidden')
         preview = frame.locator('#preview').element_handle().content_frame()
+        labels=frame.locator('.cm-line[data-column-label]')
+        assert labels.evaluate_all('els=>els.map(e=>[e.textContent.trim(),e.dataset.columnLabel])') == [
+            ['Pickup','Left column'],['Delivery','Right column']]
+        assert 'Right column' not in preview.locator('body').inner_text()
         right = preview.locator('.ff-comparison > .ff-region').nth(1)
         right.scroll_into_view_if_needed()
         box = right.bounding_box()
@@ -34,6 +38,7 @@ def exercise(page, frame):
         for mode in ('raw','visual'):
             frame.locator(f'[data-editor="{mode}"]').click()
             assert frame.evaluate(caret) == pos
+            assert labels.count() == (2 if mode=='visual' else 0)
         frame.locator('#undo').click()
         assert frame.evaluate(draft) == original
         # Some first-time authors go straight to the visible Delivery bullet.
@@ -67,6 +72,10 @@ def exercise(page, frame):
     # The following message runs after the click's postMessage on the parent.
     frame.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
     assert frame.evaluate(caret) == pos
+    three = original.replace('#### Delivery','#### Courier\n- Same day.\n\n#### Delivery')
+    frame.evaluate("""s=>{const e=matsugitWorkspace.editor;e.dispatch({changes:{from:0,to:e.state.doc.length,insert:s}})}""",three)
+    assert labels.evaluate_all('els=>els.map(e=>e.dataset.columnLabel)') == ['Left column','Middle column','Right column']
+    assert frame.evaluate(draft) == three
 
 
 with tempfile.TemporaryDirectory() as folder:

@@ -505,7 +505,7 @@ function paintPreviewFreshness() {
   if ($('preview-message').textContent!==message) $('preview-message').textContent=message;
   $('preview-update').hidden=!(paused || failed || frameOverdue);
 }
-function showPreview() {
+function showPreview(rebuild = false) {
   if (!state.rendered?.[state.format]) return;
   const frame = $('preview');
   // A separate opaque-origin frame runs Reveal/Mermaid, never the editor's bridge.
@@ -516,8 +516,13 @@ function showPreview() {
   clearTimeout(frameReadyTimer); frameOverdue=false;
   frameReadyTimer=setTimeout(()=>{frameOverdue=true;paintPreviewFreshness();},15000);
   paintPreviewFreshness();
-  previewUrl = URL.createObjectURL(new Blob([previewHtml(state.rendered[state.format], state.format, state.positions[state.format], previewToken, state.bases[state.format])], {type: 'text/html'}));
-  frame.src = previewUrl + state.positions[state.format].hash;
+  let position=state.positions[state.format];
+  if (rebuild && state.format==='slides' && $('sync').checked && origin==='source' && !presentation && !restoredPosition) {
+    const targets=headingTargets(sourceOutline(),editor.state.selection.main.head);
+    if (targets.length) position={...position,editTargets:targets};
+  }
+  previewUrl = URL.createObjectURL(new Blob([previewHtml(state.rendered[state.format], state.format, position, previewToken, state.bases[state.format])], {type: 'text/html'}));
+  frame.src = previewUrl + (position.editTargets ? '' : position.hash);
   frame.title = state.format === 'slides' ? 'Slide preview' : 'Document preview';
   $('empty').hidden = true;
 }
@@ -715,6 +720,7 @@ async function render(manual = true) {
     }
     if (current()) {
       const result = parts.join('');
+      const rebuilding=!!state.rendered?.[format];
       let remount = job.kind !== 'patch';
       if (job.kind === 'patch') {
         try {
@@ -743,7 +749,7 @@ async function render(manual = true) {
       state.bases[format] = job.job; state.revisions[format] = revision;
       state.renderedRevision = revision;
       state.lastRefresh = {kind: job.kind, changed: job.changed, format};
-      if (remount) showPreview();
+      if (remount) showPreview(rebuilding);
       state.resolvedTheme = job.theme;
       state.resolvedThemeInfo = job.themeInfo;
       if (job.themeInfo) $('theme').title = `Rendered theme: ${job.themeInfo.name}; ${job.themeInfo.origin}: ${job.themeInfo.path}`;

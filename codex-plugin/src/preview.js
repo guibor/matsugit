@@ -255,6 +255,13 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
           Reveal.toggleScrollView?.(false);
         }
         let slide = position.slideId && document.getElementById(position.slideId);
+        if (position.editTargets) {
+          const available=headings().map(el=>({el,...info(el)}));
+          for (const t of position.editTargets) {
+            const match=available.filter(h=>h.key===t.key && h.level===t.level)[t.occurrence];
+            if (match) { slide=match.el.closest('section'); break; }
+          }
+        }
         if (position.target) {
           const target = position.target;
           const matches = headings().filter(el => info(el).key === target.key && info(el).level === target.level);
@@ -262,6 +269,7 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
         }
         const indices = slide ? Reveal.getIndices(slide) : position;
         Reveal.slide(indices.h || 0, indices.v || 0);
+        document.documentElement.classList.remove('matsugit-positioning');
         post({matsugitReady: true, base});
       };
       if (Reveal.isReady()) restore(); else Reveal.on('ready', restore);
@@ -296,6 +304,10 @@ export function previewHtml(html, format, position, token = '', base = null) {
     const quiet = parsed.createElement('style');
     quiet.textContent = '.reveal .slide-number,.reveal .slide-menu-button,.reveal .progress,.reveal .footer .matsugit-document-link,.reveal .footer .folioforge-document-link{display:none!important}';
     quiet.textContent += '@media(hover:hover){.matsugit-editable-slide :is(.columns>.column,.ff-comparison>.ff-region):hover{outline:1px solid currentColor;outline-offset:2px;cursor:text}}';
+    if (position.editTargets) {
+      parsed.documentElement.classList.add('matsugit-positioning');
+      quiet.textContent += '.matsugit-positioning .reveal .slides{opacity:0}';
+    }
     parsed.head.append(quiet);
   }
   const bridge = parsed.createElement('script');

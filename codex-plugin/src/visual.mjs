@@ -207,7 +207,15 @@ export function visualExtensions(actions) {
     const {tree,tables,frontmatter,exportEnd,comparisons}=model(state), decorations=[];
     const active = node => state.selection.ranges.some(s=>s.from<=node.to && s.to>=node.from);
     for (const group of model(state).columns) {
-      const parts=group.parts, part=parts.find(p=>p.from<=state.selection.main.from && state.selection.main.to<p.end);
+      const parts=group.parts, labels=parts.length===3?['Left column','Middle column','Right column']:['Left column','Right column'];
+      parts.forEach((p,index)=>{
+        let line=state.doc.lineAt(p.from);
+        while (!line.text.trim() && line.to+1<p.end) line=state.doc.line(line.number+1);
+        if (line.from<p.end) decorations.push(Decoration.line({class:'ff-column-start',attributes:{
+          'data-column-label':labels[index], 'aria-description':labels[index]
+        }}).range(line.from));
+      });
+      const part=parts.find(p=>p.from<=state.selection.main.from && state.selection.main.to<p.end);
       if (!part) continue;
       for (let i=state.doc.lineAt(part.from).number; i<=state.doc.lineAt(part.end-1).number; i++)
         decorations.push(Decoration.line({class:'ff-active-column'}).range(state.doc.line(i).from));

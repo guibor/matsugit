@@ -549,3 +549,4 @@ footer{justify-content:flex-end}
 .ff-option-placeholder{text-decoration:underline dotted var(--muted);text-underline-offset:3px;cursor:text}
 .ff-option-placeholder:hover{background:var(--accent-soft);text-decoration-color:var(--accent)}
 .cm-focused.ff-visual .cm-line.ff-active-column{box-shadow:inset 2px 0 var(--accent);background-color:var(--accent-soft)}
+.ff-visual .cm-line[data-column-label]::before{content:attr(data-column-label);float:right;margin-inline:8px;color:var(--muted);font:500 11px/1.6 system-ui,sans-serif;pointer-events:none;user-select:none}
