@@ -529,3 +529,13 @@ On a full slide preview rebuild with Follow enabled and the editor in control,
 the frame receives the source heading targets before Reveal is ready. It
 restores the target before showing its slides. Saved session positions and
 independent preview navigation still take precedence when not following an edit.
+
+For a full preview, the server advertises the immutable HTML length and chunk
+size. The viewer requests at most four chunks at once, joins them in source
+order and checks for a changed draft before mounting. Older servers and small
+incremental patches keep sequential delivery. There is no new renderer or
+persistent cache; exports do not use this transport.
+If the author types during a cold render, its result can be the base for the
+next draft without being displayed. The renderer decides whether an edit is
+patchable; structural changes still get a full render. Loading a different
+document discards this temporary base.

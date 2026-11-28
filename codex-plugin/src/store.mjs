@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {randomUUID, createHash} from 'node:crypto';
 import {spawn, execFile} from 'node:child_process';
+const chunkSize = 256 * 1024;
 
 export const MAX_SOURCE = 2 * 1024 * 1024;
 const formats = new Set(['.md', '.markdown', '.qmd', '.org']);
@@ -291,7 +292,8 @@ export class WorkspaceStore {
     const job = this.jobs.get(id);
     if (!job || job.owner !== this.owner(session, hostPath)) throw Error('Unknown preview for this document.');
     return {job: id, state: job.state, phase: job.phase, error: job.error, theme: job.theme, themeInfo: job.themeInfo,
-      kind: job.kind, format: job.format, base: job.base, changed: job.changed};
+      kind: job.kind, format: job.format, base: job.base, changed: job.changed,
+      ...(job.state === 'ready' && job.kind === 'full' ? {length: job.rendered[job.format].length, chunkSize} : {})};
   }
   chunk(id, format, offset, session, hostPath) {
     if (this.status(id, session, hostPath).state !== 'ready') throw Error('Preview is not ready.');
@@ -299,7 +301,7 @@ export class WorkspaceStore {
     const html = this.jobs.get(id).rendered[format];
     if (typeof html !== 'string') throw Error('This format has not been rendered.');
     if (!Number.isInteger(offset) || offset < 0 || offset > html.length) throw Error('Invalid preview offset.');
-    const chunk = html.slice(offset, offset + 256 * 1024), next = offset + chunk.length;
+    const chunk = html.slice(offset, offset + chunkSize), next = offset + chunk.length;
     return {chunk, next, done: next === html.length};
   }
   stopChild(child) {

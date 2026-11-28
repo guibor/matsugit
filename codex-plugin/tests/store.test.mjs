@@ -126,6 +126,30 @@ test('large preview transfers are bounded and preserve Unicode across chunks', (
   assert.throws(() => store.chunk('preview', 'document', -1));
   assert.throws(() => store.chunk('preview', 'other', 0));
 });
+test('immutable preview chunks overlap, keep their order and stop on revision change', async () => {
+  const {readPreviewChunks} = await import('../src/preview-transfer.mjs');
+  const store = new WorkspaceStore('/tmp');
+  const html = '\ufeff<h2>\u05e9\u05dc\u05d5\u05dd</h2>' + '<p>Result: \u2713</p>'.repeat(100000);
+  store.jobs.set('view',{kind:'full', owner:null,state:'ready',format:'slides',rendered:{slides:html}});
+  const status = store.status('view');
+  let active=0, peak=0, calls=0;
+  const read = async offset => {
+    calls++; peak=Math.max(peak,++active);
+    await new Promise(done=>setTimeout(done,offset===0?10:1));
+    active--;
+    return store.chunk('view','slides',offset);
+  };
+  assert.equal(await readPreviewChunks(read,status,()=>true),html);
+  assert.equal(peak,4);
+  peak=0;
+  assert.equal(await readPreviewChunks(read,{},()=>true),html);
+  assert.equal(peak,1);
+  assert.throws(()=>store.chunk('view','slides',0,'unknown'),/expired/);
+  calls=0;
+  assert.equal(await readPreviewChunks(read,status,()=>calls===0),null);
+  assert.equal(calls,4);
+  await assert.rejects(readPreviewChunks(async()=>({chunk:'',next:0,done:true}),status,()=>true),/Incomplete/);
+});
 test('a removed plugin cache asks for a reload before allocating a render job', () => {
   const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'matsugit-missing-plugin-'));
   fs.rmdirSync(directory);

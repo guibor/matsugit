@@ -1,5 +1,6 @@
 import {App, applyDocumentTheme, applyHostStyleVariables} from '@modelcontextprotocol/ext-apps';
 import {hostResultData, sourceText} from './host-results.mjs';
+import {readPreviewChunks} from './preview-transfer.mjs';
 import {sessionConnection} from './session-connection.mjs';
 import {cursorHost, inlineEditorHeight} from './host-view.mjs';
 import {version} from '../package.json';
@@ -61,6 +62,7 @@ const state = {name: 'Untitled.md', base: '', etag: null, writable: false, confl
   bases: {}, revisions: {}, forceFull: false,
   positions: {document: {hash: '', scroll: 0}, slides: {hash: '', scroll: 0}}};
 let debounce, loadSequence = 0, previewSequence = 0, readSequence = 0, disposeUpdates, previewUrl;
+let coldSeed = null;
 let previewToken = '', followingPreview = false, followTimer, origin = 'source', outlineRevision = -1, outline;
 let sourceInput = 0;
 let pendingPatch, displayedBase, frameReadyTimer, frameOverdue=false;
@@ -688,45 +690,49 @@ async function render(manual = true) {
   const format = state.format;
   const session = state.session;
   const owner = session ? {session} : {};
-  const current = () => sequence === previewSequence && revision === state.revision && format === state.format;
+  const sameView = () => sequence === previewSequence && format === state.format;
+  const current = () => sameView() && revision === state.revision;
   const cancel = job => call('matsugit_preview_cancel', {job, ...owner}).catch(() => {});
   state.pendingRender = false;
   state.rendering = true; refreshControls(); status('Preparing preview');
   actionFeedback('refresh', 'busy');
   let completed = false;
   try {
-    const base = state.forceFull ? undefined : state.bases[format];
+    const seed = !state.forceFull && coldSeed?.format === format && !state.rendered?.[format] ? coldSeed : null;
+    const base = state.forceFull ? undefined : seed?.job || state.bases[format];
+    const cold = !state.rendered?.[format];
+    const wanted = () => current() || (cold && sameView() && state.session === session);
     state.forceFull = false;
     const initial = await call('matsugit_preview', {text: text(), name: state.name, format, base,
       theme: $('theme').value.trim(), ...owner});
     let job = initial;
     while (job.state === 'rendering') {
-      if (!current()) { await cancel(initial.job); return; }
+      if (!wanted()) { await cancel(initial.job); return; }
       status(job.phase || 'Rendering');
       if (!state.rendered) $('empty-label').textContent = job.phase || 'Rendering';
       await new Promise(resolve => setTimeout(resolve, base ? 100 : 350));
-      if (!current()) { await cancel(initial.job); return; }
+      if (!wanted()) { await cancel(initial.job); return; }
       job = await call('matsugit_preview_status', {job: initial.job, ...owner});
     }
-    if (!current()) return;
+    if (!wanted()) return;
     if (job.state !== 'ready') throw Error(job.error || 'Preview failed.');
     status('Loading preview');
-    const parts = []; let offset = 0;
-    while (true) {
-      if (!current()) return;
-      const part = await call('matsugit_preview_chunk', {job: initial.job, format, offset, ...owner});
-      parts.push(part.chunk); offset = part.next;
-      if (part.done) break;
+    const result = await readPreviewChunks(offset =>
+      call('matsugit_preview_chunk', {job: initial.job, format, offset, ...owner}), job, wanted);
+    // Typing during the first render must not restart Quarto or flash the
+    // old draft. Keep only a patch base; it is never a displayed revision.
+    if (result !== null && cold && wanted() && !current() && job.kind === 'full') {
+      coldSeed = {format, job: job.job, html: result};
+      return;
     }
-    if (current()) {
-      const result = parts.join('');
-      const rebuilding=!!state.rendered?.[format];
+    if (result !== null && current()) {
+      const rebuilding=!!state.rendered?.[format] || !!seed;
       let remount = job.kind !== 'patch';
       if (job.kind === 'patch') {
         try {
-          if (job.base !== state.bases[format]) throw Error('Preview base expired');
+          if (job.base !== (seed?.job || state.bases[format])) throw Error('Preview base expired');
           const {changes} = JSON.parse(result);
-          const updated = patchedHtml(state.rendered[format], changes);
+          const updated = patchedHtml(seed?.html ?? state.rendered[format], changes);
           remount = displayedBase !== job.base || await new Promise((resolve, reject) => {
             const timer = setTimeout(() => { pendingPatch = null; reject(Error('Preview did not acknowledge update')); }, 3000);
             pendingPatch = {id: job.job, finish: (error, replace) => { clearTimeout(timer); error ? reject(Error(error)) : resolve(replace); }};
@@ -736,6 +742,7 @@ async function render(manual = true) {
           // Even if the source changed during the acknowledgement, the iframe
           // now has this base. Retain it so the next patch uses the correct DOM.
           if (sequence !== previewSequence || format !== state.format) return;
+          state.rendered ||= {};
           state.rendered[format] = updated;
           if (!remount) displayedBase=job.job;
         } catch (error) {
@@ -747,6 +754,7 @@ async function render(manual = true) {
         state.rendered[format] = result;
       }
       state.bases[format] = job.job; state.revisions[format] = revision;
+      coldSeed = null;
       state.renderedRevision = revision;
       state.lastRefresh = {kind: job.kind, changed: job.changed, format};
       if (remount) showPreview(rebuilding);
@@ -1152,7 +1160,7 @@ async function load(data, {acceptRevision = null} = {}) {
   clearTimeout(recoveryTimer); $('recovery-banner').hidden = true; $('recovery-status').textContent = '';
   editor.dispatch({effects: editability.reconfigure(editable(false))});
   origin = 'source'; outlineRevision = -1;
-  clearTimeout(debounce); previewSequence++; state.rendering = false;
+  clearTimeout(debounce); previewSequence++; state.rendering = false; coldSeed = null;
   clearTimeout(frameReadyTimer); frameOverdue=false; displayedBase=null; previewToken='';
   disposeUpdates?.(); disposeUpdates = null;
   if (state.uri) extensions.resources?.unsubscribe({uri: state.uri}).catch(() => {});

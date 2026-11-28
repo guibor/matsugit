@@ -482,3 +482,6 @@ Immediate, in priority order:
 
 2026-11-22: Insert a numbered link to an exported section from the draft; both reading HTML and presentation HTML must navigate to its details.
 2026-11-22: Expose the complete editing slash catalogue in Visual and Raw and a consistent Find bar for the current in-memory draft.
+2026-11-28: Measure first deck opening through the visible rendered slide,
+not editor startup. Bound preview requests while avoiding a round trip for
+each sequential chunk on remote connections.
