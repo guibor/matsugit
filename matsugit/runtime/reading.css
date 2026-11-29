@@ -1,3 +1,5 @@
+/* Keep whole header words in the table's intrinsic column measurements. */
+main.content table thead th { overflow-wrap: normal; word-break: normal; }
 /* The page follows the viewport; only running prose has a reading measure. */
 @media screen {
   html:has(main.content) { font-size: 100%; }

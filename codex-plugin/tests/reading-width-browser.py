@@ -56,4 +56,18 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.goto((output / "index.html").as_uri())
     assert not page.locator("#TOC, .matsugit-pocket-outline").count()
     assert page.locator(".matsugit-table-scroll").count() == 1
+    source.write_text("| Workflow item | Responsible | Support | Notes |\n|---|---|---|---|\n"
+                      "| Review incoming requests | Triage | Product | " + "A longer explanation of the decision. " * 12 + "|\n")
+    output = Path(tmp) / "roles"
+    subprocess.run([root / "bin/matsugit", "render", source, "--only", "document",
+                    "--theme", "default", "--output", output], check=True)
+    for width in (390, 740, 1280):
+        page.set_viewport_size({"width":width,"height":900})
+        page.goto((output / "index.html").as_uri())
+        lines = page.get_by_role("columnheader", name="Responsible").evaluate("""th=>{
+          const range=document.createRange(); range.selectNodeContents(th);
+          return new Set([...range.getClientRects()].filter(r=>r.width).map(r=>r.top)).size;
+        }""")
+        assert lines == 1, (width, lines)
+        assert page.evaluate("document.documentElement.scrollWidth") <= width
     browser.close()
