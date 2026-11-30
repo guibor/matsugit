@@ -40,6 +40,16 @@ def rows(table):
     return head[1] + [row for body in bodies for row in body[2] + body[3]] + foot[1]
 
 
+def markdown_table_ast(command, source):
+    ast = json.loads(convert(command, source, "markdown", "json"))
+    for node in nodes(ast):
+        if (node["t"] == "RawInline" and node["c"][0] == "html"
+                and re.fullmatch(r"<br[ \t]*/?>", node["c"][1], re.I)):
+            node.clear()
+            node["t"] = "LineBreak"
+    return ast
+
+
 def validate(ast):
     if len(ast["blocks"]) != 1 or ast["blocks"][0]["t"] != "Table":
         raise Error("Select exactly one Markdown pipe/grid table, without surrounding prose")
@@ -79,7 +89,12 @@ def signature(table):
              for cell in row[1]] for row in rows(table)]
     blocks = [[['Text' if block['t'] in {'Para', 'Plain'} else block['t'] for block in cell[4]]
                for cell in row[1]] for row in rows(table)]
-    return (len(table['c'][3][1]), alignments, content, blocks)
+    # Include break positions, not just their count, when checking for loss.
+    breaks = [[[(n["t"], n.get("c") if n["t"] == "Str" else None)
+                for n in nodes(cell[4]) if n["t"] in {"LineBreak", "Str"}]
+               if any(n["t"] == "LineBreak" for n in nodes(cell[4])) else []
+               for cell in row[1]] for row in rows(table)]
+    return (len(table['c'][3][1]), alignments, content, blocks, breaks)
 
 
 class TableHTML(HTMLParser):
@@ -112,10 +127,12 @@ class TableDocument:
             from .source import read
             self.ast = read(source, fmt, self.command)
         elif fmt == 'markdown':
-            self.ast = json.loads(convert(self.command, source, "markdown", "json"))
+            self.ast = markdown_table_ast(self.command, source)
         else:
             raise Error('Table format must be markdown or org')
         self.table = validate(self.ast)
+        self.pipe_breaks = (fmt == "markdown" and not source.lstrip().startswith("+")
+                            and any(n["t"] == "LineBreak" for n in nodes(self.table)))
         self.html = convert(self.command, json.dumps(self.ast), "json", "html")
 
     def check_import(self, html):
@@ -137,12 +154,20 @@ class TableDocument:
         cells = [cell for row in rows(table) for cell in row[1]]
         grid = (any(cell[2] != 1 or cell[3] != 1 or len(cell[4]) > 1 for cell in cells)
                 or len(table["c"][3][1]) != 1
-                or any(n["t"] in {"BulletList", "OrderedList", "LineBreak"} for cell in cells for n in nodes(cell[4])))
+                or any(n["t"] in {"BulletList", "OrderedList"} or (n["t"] == "LineBreak" and not self.pipe_breaks)
+                       for cell in cells for n in nodes(cell[4])))
         writer = ("markdown-pipe_tables-simple_tables-multiline_tables" if grid
                   else "markdown-grid_tables-simple_tables-multiline_tables")
+        expected = signature(table)
+        if self.pipe_breaks and not grid:
+            # A pipe-table row must stay on one line. Emit only this fixed tag.
+            writer += "-raw_attribute"
+            for n in nodes(table):
+                if n["t"] == "LineBreak":
+                    n.update(t="RawInline", c=["html", "<br>"])
         text = convert(self.command, json.dumps(ast), "json", writer, "--wrap=auto", "--columns=100").strip() + "\n"
-        reparsed = json.loads(convert(self.command, text, "markdown", "json"))
-        if signature(validate(reparsed)) != signature(table):
+        reparsed = markdown_table_ast(self.command, text)
+        if signature(validate(reparsed)) != expected:
             raise Error("This conversion would change cells or formatting. Nothing was saved.")
         if any(n["t"] in {"RawInline", "RawBlock"} for n in nodes(reparsed)):
             raise Error("Cannot represent this table without HTML. Nothing was saved.")

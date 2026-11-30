@@ -227,6 +227,8 @@ cells and multi-row headers. Put all header tiers above the `=` rule. For exampl
 
 This is one editable table: Area spans two rows, and Deliveries groups Plan
 and Done. The Markdown file contains the table itself, not a sidecar.
+In a pipe table, use `<br>` for a new line within a cell and `<br><br>`
+for a blank line. Both are editable; adding a merged cell uses grid syntax.
 Grid tables need the appropriate Pandoc reader and will
 not look merged in GitHub GFM. `matsugit edit-table` takes exactly one table
 and a new output file. `.compact` tightens padding; `.data-table` and slide role

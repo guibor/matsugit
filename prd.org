@@ -1,5 +1,10 @@
 #+title: matsugit product requirements
 
+* Edit multiline pipe-table cells (2026-11-30)
+Opening and applying a simple pipe table with single or consecutive HTML
+line breaks preserves its cell formatting and blank lines. Apply changes the
+draft only; it does not save the surrounding document.
+
 * Grouped table headers (2026-11-30)
 Authors can group columns under a shared heading and span labels across rows
 in one Markdown grid. Preserve the groups in reading, slides, PDF and editable

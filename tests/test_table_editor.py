@@ -52,6 +52,26 @@ class RoundtripTests(unittest.TestCase):
         self.assertIn('rowspan="2"', again.html)
         self.assertIn('colspan="2"', again.html)
 
+    def test_pipe_breaks_open_edit_apply_and_reopen(self):
+        source = ("| Item | Basic | Plus |\n|---|---|---|\n"
+                  "| **Draft** | • Start<BR>• **Next:** Check<br/><br />Finish | `<br>` |\n")
+        doc = TableDocument(source, COMMAND)
+        self.assertTrue(doc.check_import(doc.html)['ok'])
+        with self.assertRaisesRegex(Error, 'cannot preserve'):
+            doc.check_import(doc.html.replace('<br />', '', 1))
+        edited = doc.serialize(doc.html.replace('Finish', 'Ready'))
+        self.assertEqual(edited['format'], 'pipe')
+        self.assertIn('<br><br>Ready', edited['markdown'])
+        self.assertIn('**Next:**', edited['markdown'])
+        reopened = TableDocument(edited['markdown'], COMMAND)
+        self.assertEqual(reopened.html, doc.html.replace('Finish', 'Ready'))
+        self.assertIn('&lt;br&gt;</code>', reopened.html)
+
+    def test_only_plain_break_tags_are_imported(self):
+        for tag in ('<br class="space">', '<span>', '<wbr>'):
+            with self.subTest(tag=tag), self.assertRaisesRegex(Error, 'RawInline'):
+                TableDocument(SIMPLE.replace('**Alpha**', 'Before'+tag+'After'), COMMAND)
+
     def test_unicode_links_formatting_and_literal_pipe_survive(self):
         source = '| Name | More |\n| --- | --- |\n| שלום **bold** *em* ~~old~~ | [link](https://example.invalid/a) `x\\|y` |\n'
         table = TableDocument(source, COMMAND)

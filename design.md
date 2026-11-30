@@ -1,5 +1,8 @@
 # matsugit design
 
+The visual table editor treats an attribute-free HTML break in Markdown as a
+hard break, not as arbitrary HTML. Its round-trip check includes break positions.
+
 Extended tables keep the Pandoc table structure through export. HTML carries
 all header rows in one table head. Editable PowerPoint uses the same row and
 column spans on native cells; applying a merge must never hide nonempty text.
