@@ -1,5 +1,10 @@
 #+title: matsugit product requirements
 
+* Grouped table headers (2026-11-30)
+Authors can group columns under a shared heading and span labels across rows
+in one Markdown grid. Preserve the groups in reading, slides, PDF and editable
+PowerPoint without asking authors to create a separate version for each format.
+
 * Trust the visible preview (2026-11-28)
 A layout switch or resize must not bring old wording back. When the preview
 lags the editor, indicate it on the preview itself. A first-time author can

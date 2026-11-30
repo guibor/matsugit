@@ -213,7 +213,21 @@ cropping explicitly. Use a surrounding div for diagram attributes. Do not crop
 chart labels or screenshots. A `.image-slide` hides its heading, not its data.
 
 Use pipe tables for ordinary cells; Pandoc grid tables for merged/multiline
-cells, not a sidecar. Grid tables need the appropriate Pandoc reader and will
+cells and multi-row headers. Put all header tiers above the `=` rule. For example:
+
+```markdown
++-------+---------------+
+| Area  | Deliveries    |
+|       +-------+-------+
+|       | Plan  | Done  |
++=======+=======+=======+
+| North | 12    | 18    |
++-------+-------+-------+
+```
+
+This is one editable table: Area spans two rows, and Deliveries groups Plan
+and Done. The Markdown file contains the table itself, not a sidecar.
+Grid tables need the appropriate Pandoc reader and will
 not look merged in GitHub GFM. `matsugit edit-table` takes exactly one table
 and a new output file. `.compact` tightens padding; `.data-table` and slide role
 `.dense` are deliberate dense treatments, not a general overflow remedy.

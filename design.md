@@ -1,5 +1,9 @@
 # matsugit design
 
+Extended tables keep the Pandoc table structure through export. HTML carries
+all header rows in one table head. Editable PowerPoint uses the same row and
+column spans on native cells; applying a merge must never hide nonempty text.
+
 Formatted headings retain stable decoration ranges while typing. The pencil
 selects only the heading text; change its markup in the Markdown view. Table
 widgets count parsed delimiters rather than nonempty cells so a click addresses

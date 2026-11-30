@@ -363,7 +363,7 @@ def mermaid_block(attributes, code):
     return {"t": "Div", "c": [[identifier, ["ff-media", "ff-diagram", *[c for c in classes if c != "mermaid"]], values], [cell]]}
 
 
-def normalize(settings, output, *, source_text=None, editable_source=True, for_export=True):
+def normalize(settings, output, *, source_text=None, editable_source=True, for_export=True, native_tables=False):
     source = settings["source"]
     fmt = {".md": "markdown", ".markdown": "markdown", ".qmd": "markdown", ".org": "org"}.get(source.suffix.lower())
     if not fmt:
@@ -490,16 +490,29 @@ def normalize(settings, output, *, source_text=None, editable_source=True, for_e
         if node.get('t') == "Table":
             _, _, _, head, bodies, foot = node["c"]
             rows = head[1] + foot[1] + [row for body in bodies for row in body[2] + body[3]]
-            if any(cell[2] != 1 or cell[3] != 1 for row in rows for cell in row[1]):
+            if len(head[1]) > 1 or any(cell[2] != 1 or cell[3] != 1 for row in rows for cell in row[1]):
                 table = run([*pandoc, "-f", "json", "-t", "html"], text=json.dumps(dict(ast, blocks=[node])))
                 return {"t": "RawBlock", "c": ["html", table]}
         return {key: span_tables(value) for key, value in node.items()}
 
-    ast = span_tables(ast)
+    if native_tables and not editable_source:
+        return ast
+    render_ast = span_tables(ast)
     if editable_source:
-        markdown = run([*pandoc, "-f", "json", "-t", "markdown", "--standalone", "--wrap=none"], text=json.dumps(ast))
+        writer, source_ast = pandoc, render_ast
+        if render_ast != ast and __package__:
+            # Older Quarto writers flatten complex tables. Installed editors
+            # have a span-aware writer; standalone legacy CI keeps lossless HTML.
+            from .converter import converter
+            try:
+                writer = converter()
+            except Error:
+                pass
+            else:
+                source_ast = ast
+        markdown = run([*writer, "-f", "json", "-t", "markdown", "--standalone", "--wrap=none"], text=json.dumps(source_ast))
         (output / "source.md").write_text(markdown, encoding="utf-8")
-    return ast
+    return ast if native_tables else render_ast
 
 
 def prepare_diagrams(ast, output, theme, colours=None, cache=None):

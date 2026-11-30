@@ -220,3 +220,11 @@ a.ff-callout-number,.reveal .slides a.ff-callout-number {
   body:not(.reveal-viewport) .ff-mapping-row > .ff-relation::before { width:1em; height:.6em; clip-path:polygon(0 0,100% 0,50% 100%); }
   body:not(.reveal-viewport) .ff-annotation-lines { display:none; }
 }
+/* A group labels its children; a header spanning tiers belongs to both. */
+:is(main.content, .reveal .slides, .me-content) table thead:has(tr + tr) th[colspan] {
+  text-align: center;
+  border-bottom: 1px solid currentColor;
+}
+:is(main.content, .reveal .slides, .me-content) table thead:has(tr + tr) th[rowspan] {
+  vertical-align: middle;
+}

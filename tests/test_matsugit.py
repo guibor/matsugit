@@ -172,7 +172,7 @@ class RenderTests(CoreTests):
         out = self.root / "normalized"
         out.mkdir()
         normalize(config(self.source, {"quarto": QUARTO}), out)
-        text = (out / "source.md").read_text()
+        text = run([QUARTO, 'pandoc', '-f', 'markdown', '-t', 'html'], text=(out / "source.md").read_text())
         self.assertIn('rowspan="2"', text)
         self.assertIn('colspan="2"', text)
 

@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from uuid import uuid4
+from xml.dom import minidom
 from urllib.parse import unquote, urlsplit
 import zipfile
 import xml.etree.ElementTree as ET
@@ -114,6 +116,102 @@ def pptx_ast(ast, directory, pandoc, diagram_names):
     return visit(ast)
 
 
+def mark_table_merges(ast):
+    """Tag merge origins only in the temporary PPTX input, not the source."""
+    prefix = 'matsugit' + uuid4().hex
+    spans = {}
+
+    def visit(node):
+        if isinstance(node, list):
+            for child in node:
+                visit(child)
+        elif isinstance(node, dict):
+            if node.get('t') == 'Table':
+                _, _, _, head, bodies, foot = node['c']
+                rows = head[1] + [r for body in bodies for r in body[2] + body[3]] + foot[1]
+                for index, (_, cells) in enumerate(rows):
+                    header = len(head[1]) > 1 and index < len(head[1])
+                    for _, _, height, width, blocks in cells:
+                        if height > 1 or width > 1 or header:
+                            marker = prefix + str(len(spans))
+                            spans[marker] = (height, width, header)
+                            blocks.append({'t': 'Para', 'c': [{'t': 'Str', 'c': marker}]})
+            for child in node.values():
+                visit(child)
+
+    visit(ast['blocks'])
+    return spans
+
+
+def restore_table_merges(artifact, spans):
+    """Apply DrawingML merge geometry to Pandoc's existing, styled native cells."""
+    if not spans:
+        return
+    ns = 'http://schemas.openxmlformats.org/drawingml/2006/main'
+    pending = dict(spans)
+    def children(el, tag):
+        return [n for n in el.childNodes if n.namespaceURI == ns and n.localName == tag]
+    def properties(el, tag):
+        match = children(el, tag)
+        if match:
+            return match[0]
+        node = el.ownerDocument.createElementNS(ns, el.prefix + ':' + tag)
+        el.insertBefore(node, el.firstChild)
+        return node
+    def patch(data):
+        doc = minidom.parseString(data)
+        changed = False
+        for tbl in doc.getElementsByTagNameNS(ns, 'tbl'):
+            rows = [children(tr, 'tc') for tr in children(tbl, 'tr')]
+            for y, row in enumerate(rows):
+                for x, tc in enumerate(row):
+                    for body in children(tc, 'txBody'):
+                        for p in children(body, 'p'):
+                            words = ''.join(t.firstChild.data for t in p.getElementsByTagNameNS(ns,'t') if t.firstChild)
+                            if words not in pending:
+                                continue
+                            height, width, header = pending.pop(words)
+                            if y + height > len(rows) or any(x+width > len(r) for r in rows[y:y+height]):
+                                raise Error('PowerPoint writer changed the table grid; nothing exported')
+                            body.removeChild(p)
+                            if not children(body, 'p'):
+                                body.appendChild(doc.createElementNS(ns, p.tagName))
+                            if header:
+                                # PowerPoint's native firstRow flag styles only tier one.
+                                for para in children(body, 'p'):
+                                    if width > 1:
+                                        properties(para,'pPr').setAttribute('algn','ctr')
+                                    for run_node in children(para, 'r'):
+                                        properties(run_node,'rPr').setAttribute('b','1')
+                            for dy in range(height):
+                                for dx in range(width):
+                                    cell = rows[y+dy][x+dx]
+                                    if (dx or dy) and any(t.firstChild and t.firstChild.data
+                                                          for t in cell.getElementsByTagNameNS(ns, 't')):
+                                        raise Error('PowerPoint merge would hide cell content; nothing exported')
+                                    if dy == 0 and height > 1:
+                                        cell.setAttribute('rowSpan', str(height))
+                                    if dx == 0 and width > 1:
+                                        cell.setAttribute('gridSpan', str(width))
+                                    if dx:
+                                        cell.setAttribute('hMerge', '1')
+                                    if dy:
+                                        cell.setAttribute('vMerge', '1')
+                            changed = True
+        return doc.toxml(encoding='utf-8') if changed else data
+
+    staged = artifact.with_suffix('.merged.pptx')
+    with zipfile.ZipFile(artifact) as src, zipfile.ZipFile(staged, 'w') as dst:
+        for info in src.infolist():
+            data = src.read(info)
+            if info.filename.startswith('ppt/slides/slide') and info.filename.endswith('.xml'):
+                data = patch(data)
+            dst.writestr(info, data)
+    if pending:
+        raise Error('PowerPoint writer omitted a merged table cell; nothing exported')
+    os.replace(staged, artifact)
+
+
 def color_reference(pandoc, directory, palette):
     """Use Pandoc's native layouts, with the selected theme's chart palette."""
     reference = directory / 'reference.pptx'
@@ -182,7 +280,7 @@ def export_file(settings, kind, output=None, *, sync_folder=False, reference=Non
         else:
             rendered.mkdir()
             theme = install_theme(settings, rendered)
-            ast = normalize(settings, rendered, source_text=source_text)
+            ast = normalize(settings, rendered, source_text=source_text, editable_source=False, native_tables=True)
             from .canvas import contains
             if contains(ast):
                 raise Error('HTML canvases cannot be embedded in editable PowerPoint. Use HTML/ZIP/PDF, or replace the canvas with an image first')
@@ -199,13 +297,15 @@ def export_file(settings, kind, output=None, *, sync_folder=False, reference=Non
                     shutil.copyfile(full / name, rendered / name)
             pandoc = [settings['quarto'], 'pandoc']
             ast = pptx_ast(ast, rendered, pandoc, names)
+            spans = mark_table_merges(ast)
             reference = (Path(reference).expanduser().resolve() if reference else
                          rendered / 'theme' / theme['powerpoint'] if theme.get('powerpoint') else
                          color_reference(pandoc, root, palette))
             run([*pandoc, '-f', 'json', '-t', 'pptx', '--slide-level=2',
                  '--reference-doc', str(reference), '-o', str(artifact)],
                 cwd=rendered, text=json.dumps(ast))
-            warnings.append('Editable PowerPoint: native text/tables; charts and diagrams are images. CSS layouts, complex blocks and merged cells can differ. Review before sharing.')
+            restore_table_merges(artifact, spans)
+            warnings.append('Editable PowerPoint: native text and tables, including merged cells; charts and diagrams are images. CSS layouts and complex blocks can differ. Review before sharing.')
         # Stage beside the destination, then recheck for edits made during rendering.
         fd, staged = tempfile.mkstemp(prefix='.matsugit-export-', dir=output.parent)
         try:
