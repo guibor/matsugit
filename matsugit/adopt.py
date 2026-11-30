@@ -14,6 +14,10 @@ from .core import Error, ResourceHTML, inside, git
 from .git_sync import fingerprint
 
 
+class SnapshotRequired(Error):
+    """Relocating this source is inappropriate; a separately reviewed copy may work."""
+
+
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -57,7 +61,12 @@ def inventory(source, root=None):
         elif isinstance(node, dict):
             kind = node.get('t')
             if kind in ('Image', 'Link'):
-                resource(node['c'][-1][0])
+                href = node['c'][-1][0]
+                url = urlsplit(href)
+                if (not root and kind == 'Link' and url.scheme in ('', 'file') and not url.netloc
+                        and Path(unquote(url.path)).suffix.lower() in ('.md', '.markdown', '.qmd', '.org')):
+                    raise SnapshotRequired('This file links to another local document. Publish a copy instead of moving it.')
+                resource(href)
             if kind == 'Div' and 'canvas' in node['c'][0][1]:
                 resource(dict(node['c'][0][2])['src'])
             if kind in ('RawBlock', 'RawInline') and node['c'][0] == 'html':

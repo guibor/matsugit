@@ -83,4 +83,24 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         sizes = cells.evaluate("""r => [...r.cells].map(c=>c.getBoundingClientRect().width)""")
         assert .19 <= sizes[0]/sum(sizes) <= .25 and abs(sizes[1]-sizes[2]) <= 2, (width,sizes)
         assert page.evaluate("document.documentElement.scrollWidth") <= width
+    # Non-default Markdown separators survive in real published sources. No
+    # comparison class is required for ordinary words to stay in one piece.
+    source.write_text("| Responsibility | Owner | Notes |\n|-----|------|----------------|\n"
+                      "| Interdepartmental coordination | Team | " + "Review all proposed changes together. " * 8 + "|\n")
+    output = Path(tmp) / "explicit"
+    subprocess.run([root / "bin/matsugit", "render", source, "--only", "document", "--output", output,
+                    "--theme", os.getenv("MATSUGIT_WIDTH_THEME", "default")], check=True)
+    for width in (390, 740, 1120):
+        page.set_viewport_size({"width":width,"height":900})
+        page.goto((output / "index.html").as_uri())
+        word = page.locator("tbody td").first.evaluate("""td=>{
+          const walker=document.createTreeWalker(td,NodeFilter.SHOW_TEXT);
+          let node; while (node=walker.nextNode()) {
+            let i=node.data.indexOf('Interdepartmental'); if(i<0) continue;
+            const r=document.createRange();r.setStart(node,i);r.setEnd(node,i+17);
+            return [...r.getClientRects()].filter(b=>b.width).map(b=>[b.left,b.right,td.getBoundingClientRect().right]);
+          }
+        }""")
+        assert len(word)==1 and word[0][1]<=word[0][2]+1, (width,word)
+        assert page.evaluate("document.documentElement.scrollWidth") <= width
     browser.close()

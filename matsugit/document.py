@@ -41,7 +41,7 @@ def document(ast):
     if result.get('meta', {}).get('document-collapsible') == {'t': 'MetaBool', 'c': True}:
         def mark(node):
             if isinstance(node, dict):
-                if node.get('t') == 'Header' and 'collapsible' not in node['c'][1][1]:
+                if node.get('t') == 'Header' and node['c'][0] > 1 and 'collapsible' not in node['c'][1][1]:
                     node['c'][1][1].append('collapsible')
                 for value in node.values():
                     mark(value)

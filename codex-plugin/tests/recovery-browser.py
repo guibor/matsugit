@@ -161,11 +161,16 @@ try:
         frame.locator('#restore-draft').click()
         wait(frame, 'matsugitWorkspace.editor.state.doc.toString().startsWith("<!-- Host draft")')
         assert source.read_text() == original
-        frame.locator('#save').click()
-        wait(frame, '!matsugitWorkspace.state.saving && matsugitWorkspace.state.base.startsWith("<!-- Host draft")')
-        checkpoint(frame)
-        assert source.read_text().startswith('<!-- Host draft -->')
-        print('Host resource URI recovery and subsequent explicit Save verified', flush=True)
+        if os.environ.get('MATSUGIT_STANDARD_MCP') == '1':
+            assert frame.locator('#save').is_disabled()
+            assert source.read_text() == original
+            print('Standard read-only host resource opened, rendered and recovered without a write', flush=True)
+        else:
+            frame.locator('#save').click()
+            wait(frame, '!matsugitWorkspace.state.saving && matsugitWorkspace.state.base.startsWith("<!-- Host draft")')
+            checkpoint(frame)
+            assert source.read_text().startswith('<!-- Host draft -->')
+            print('Host resource URI recovery and subsequent explicit Save verified', flush=True)
         # Failure is visible, does not discard editing, and retries on the next change.
         storage.chmod(0o755)
         try:

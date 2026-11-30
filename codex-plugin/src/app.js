@@ -811,10 +811,12 @@ async function render(manual = true) {
 async function resourceRead({uri = state.uri, session = state.session} = {}) {
   if (nativeDocument) return nativeDocument.read();
   if (uri) {
-    const response = await extensions.resources.read({uri, representation: 'text'});
-    const item = response.contents[0];
+    const bridge = extensions.resources;
+    const response = bridge ? await bridge.read({uri, representation: 'text'}) : await app.readServerResource({uri});
+    const item = response.contents?.find(item => item.uri === uri);
+    if (!item || (!('text' in item) && !('blob' in item))) throw Error('The host could not supply the selected file. Open the local Markdown file with matsugit_open.');
     const value = 'text' in item ? item.text : new TextDecoder('utf-8', {fatal: true}).decode(Uint8Array.from(atob(item.blob), char => char.charCodeAt(0)));
-    return {text: value, etag: item.openaiMetadata?.etag, writable: item.openaiMetadata?.writable === true};
+    return {text: value, etag: item.openaiMetadata?.etag, writable: !!bridge && item.openaiMetadata?.writable === true};
   }
   const result = await call('matsugit_read', {session});
   return {...result, text: sourceText(result)};
@@ -1183,7 +1185,6 @@ async function load(data, {acceptRevision = null} = {}) {
   if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
   try {
     if (state.uri) {
-      if (!extensions.resources) throw Error('This host does not support file editing. Use the matsugit_open tool for the selected local file.');
       data = await resourceRead();
     } else if (state.session && typeof data.source !== 'string' && typeof data.text !== 'string') {
       data = await resourceRead();
@@ -1242,7 +1243,7 @@ async function load(data, {acceptRevision = null} = {}) {
     if (state.historyError) notice('History is unavailable: ' + state.historyError);
     if (state.conflict) notice('Recovered draft differs from the saved file. Both versions are retained for review.');
     else if (suppliedRecovery) notice(state.writable ? 'Recovered local draft. The source file was not changed.' : 'Recovered local copy. Download to keep it; the original file is unavailable here.');
-    if (state.uri) {
+    if (state.uri && extensions.resources) {
       disposeUpdates = extensions.resources.addUpdateHandler(({params}) => { if (params.uri === state.uri && !state.delivering) reload(); });
       extensions.resources.subscribe({uri: state.uri}).catch(() => {});
     }

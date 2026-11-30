@@ -77,6 +77,8 @@ def plan(settings, *, has_assets=None):
         record = repo / 'matsugit-publications' / directory / (preferred + '.json')
         if record.resolve() != record or destination != repo / directory / settings['slug']:
             raise Error('Publishing directory or ownership record is a symlink')
+        if record.exists() and (destination / MANIFEST).exists():
+            raise Error(f'Two published sources already claim this page: {parent / preferred} and {destination}. Neither was replaced; reconcile their history first.')
         if destination.exists() and not record.exists():
             check_destination(destination, source)
             name = read_json(destination / MANIFEST)['source_file']
@@ -130,6 +132,61 @@ def plan(settings, *, has_assets=None):
     return data
 
 
+def workspace_plan(settings):
+    from .adopt import SnapshotRequired
+    from .git_sync import fingerprint
+    from .publication import status
+    from .targets import plan as target_plan
+    try:
+        return settings, target_plan(settings)
+    except SnapshotRequired:
+        if not settings.get('move_source') or settings.get('build') != 'ci':
+            raise
+    settings = dict(settings, move_source=False, _snapshot_notes=True)
+    reviewed = target_plan(settings)
+    target = Path(reviewed['destination'])
+    with tempfile.TemporaryDirectory(prefix='matsugit-review-') as tmp:
+        output = Path(tmp) / 'bundle'
+        prepare(settings, output, reviewed)
+        hashes = read_json(output / MANIFEST)['files']
+    if target.exists():
+        receipt = status(settings['source'])
+        location = (reviewed['project_url'], reviewed['branch'], str(target.relative_to(settings['repo'])))
+        if ((receipt.get('project_url'), receipt.get('branch'), receipt.get('source_path')) != location
+                and hashes[reviewed['source_file']] != hashlib.sha256(target.read_bytes()).hexdigest()):
+            raise Error('This page exists, but there is no matching publication receipt for this document. No copy was created or replaced.')
+    reviewed.update(snapshot=True, updating=target.exists(), files=hashes)
+    reviewed['fingerprint'] = fingerprint(reviewed)
+    settings['_snapshot_hashes'] = hashes
+    return settings, reviewed
+
+
+def publish_workspace(settings, confirmed=False, deploy=False):
+    from .links import describe
+    from .publication import record
+    from .publish import request_deployment
+    settings, reviewed = workspace_plan(dict(settings, move_source=True))
+    source = settings['source']
+    if reviewed.get('snapshot'):
+        print(f"Publish a copy to {reviewed['destination']}; keep {source} and linked notes local.")
+    elif reviewed.get('relocation'):
+        print(f"Move to {reviewed['destination']}; original source and attachment paths become links.")
+    else:
+        print(f"Update in place: {source}")
+    if not confirmed and input('Commit and push this publication? [y/N] ').strip().lower() != 'y':
+        return None
+    sha = publish(settings, confirmed=True)
+    try:
+        info = dict(reviewed, **describe(settings['repo'], reviewed['destination'], settings))
+        info.setdefault('source_sha256', hashlib.sha256(source.read_bytes()).hexdigest())
+        record(source, info, sha, settings.get('deployment_environment'))
+    except (OSError, ValueError, Error) as exc:
+        print(f'Published, but could not save the local receipt: {exc}')
+    if deploy:
+        request_deployment(settings, reviewed['provider'], reviewed['project_url'])
+    return sha
+
+
 def prepare(settings, output, reviewed):
     """Normalize with Pandoc only. Never run Quarto render on the client."""
     from .converter import converter
@@ -177,6 +234,8 @@ def publish(settings, confirmed=False, deploy=False):
     with tempfile.TemporaryDirectory(prefix='matsugit-source-') as temporary:
         bundle = Path(temporary) / 'bundle'
         prepare(settings, bundle, reviewed)
+        if '_snapshot_hashes' in settings and read_json(bundle / MANIFEST)['files'] != settings['_snapshot_hashes']:
+            raise Error('The files to be shared changed since review. Nothing was sent.')
         has_assets = (bundle / 'assets').exists()
         if plan(settings, has_assets=has_assets)['fingerprint'] != reviewed['fingerprint']:
             raise Error('Source or target changed while preparing; review again')

@@ -10,7 +10,9 @@ document.addEventListener('DOMContentLoaded', () => {
     box.append(table);
     // A label plus comparable prose columns is not a numeric data grid.
     // Leave authored proportions, spanning cells and short-value tables alone.
-    if (box.closest('.matsugit-auto-columns') && table.tHead?.rows.length === 1) {
+    const authored = table.matches('[width], [style*="width"]') ||
+      table.querySelector(':scope > colgroup > col:is([width],[style*="width"]), thead th:is([width],[style*="width"])');
+    if ((box.closest('.matsugit-auto-columns') || !authored) && table.tHead?.rows.length === 1) {
       const n = table.tHead.rows[0].cells.length;
       const rows = Array.from(table.tBodies).flatMap(body => Array.from(body.rows));
       if (n >= 3 && n <= 5 && rows.length &&
@@ -19,6 +21,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (lengths[0] >= 10 && lengths[0] <= 90 && lengths.slice(1).every(v => v >= 42)) {
           table.classList.add('matsugit-comparison-table');
           table.style.setProperty('--comparison-min', (18 + 22*(n-1))+'ch');
+          table.style.setProperty('--comparison-peer', (78/(n-1))+'%');
         }
       }
     }

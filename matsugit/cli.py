@@ -117,7 +117,9 @@ def main(argv=None):
         elif name == 'setup-ci':
             p.add_argument("--provider", choices=["github", "gitlab"], required=True)
         if name in ('publish', 'publish-plan'):
-            p.add_argument('--move-source', action='store_true', default=None, help='For source CI: move source/assets into target and leave local symlinks (explicit opt-in)')
+            strategy = p.add_mutually_exclusive_group()
+            strategy.add_argument('--move-source', action='store_true', default=None, help='For source CI: move source/assets into target and leave local symlinks (explicit opt-in)')
+            strategy.add_argument('--share-source', action='store_true', help='Use workspace Share: move and link when safe, otherwise review a portable snapshot')
             p.add_argument('--build', choices=['ci', 'local'], help='Build on CI from source, or render locally before pushing')
             p.add_argument('--ci-layout', choices=['native', 'topics'])
             p.add_argument('--source-dir')
@@ -241,10 +243,19 @@ def main(argv=None):
             render(settings, args.output, formats=(args.only,) if args.only else ('document', 'slides'))
             print(f"Rendered: {args.output.resolve()}")
         elif args.command == "publish":
-            publish(settings, confirmed=args.yes, deploy=args.deploy)
+            if args.share_source and settings.get('build') == 'ci':
+                from .source_ci import publish_workspace
+                publish_workspace(settings, args.yes, args.deploy)
+            else:
+                publish(settings, confirmed=args.yes, deploy=args.deploy)
         elif args.command == 'publish-plan':
             from .targets import plan
-            print(json.dumps(plan(settings), indent=2))
+            if args.share_source and settings.get('build') == 'ci':
+                from .source_ci import workspace_plan
+                _, reviewed = workspace_plan(dict(settings, move_source=True))
+            else:
+                reviewed = plan(settings)
+            print(json.dumps(reviewed, indent=2))
         else:
             setup_ci(settings, args.provider)
         return 0

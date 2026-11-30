@@ -393,6 +393,8 @@ def normalize(settings, output, *, source_text=None, editable_source=True, for_e
         if url.scheme or url.netloc or not url.path:
             raise Error(f"Unsupported resource URL: {value}")
         raw = Path(unquote(url.path))
+        if settings.get('_snapshot_notes') and raw.suffix.lower() in ('.md', '.markdown', '.org', '.qmd'):
+            raise Error('Cannot embed another local document in a published snapshot. Use an ordinary Markdown link or a web URL.')
         path = (source.parent / raw).resolve()
         if raw.is_absolute() or not path.is_relative_to(settings["source_root"]) or any(p.startswith(".") for p in path.relative_to(settings["source_root"]).parts):
             raise Error(f"Resource outside the source project or hidden: {value}")
@@ -440,7 +442,8 @@ def normalize(settings, output, *, source_text=None, editable_source=True, for_e
             url = urlsplit(href)
             path = Path(unquote(url.path))
             if (url.scheme in ('', 'file') and not url.netloc and url.path
-                    and (path.is_absolute() or not (source.parent / path).resolve().is_relative_to(settings['source_root']))):
+                    and ((settings.get('_snapshot_notes') and path.suffix.lower() in ('.md', '.markdown', '.org', '.qmd'))
+                         or path.is_absolute() or not (source.parent / path).resolve().is_relative_to(settings['source_root']))):
                 # A workstation address is not a publishable attachment. Do not
                 # resolve or read it, or leave an unusable link in the shared copy.
                 local_links += 1

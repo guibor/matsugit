@@ -22,7 +22,9 @@ The detail to reveal on demand.
 ```
 
 To make all document sections collapsible, add `document-collapsible: true` to
-the YAML frontmatter. Omit it or use `false` to leave unmarked sections ordinary.
+the YAML frontmatter. The document title and its top-level introduction stay
+open; disclosure starts at the sections below them. Omit it or use `false`
+to leave unmarked sections ordinary.
 All collapsible sections and blocks start collapsed on opening HTML. The
 heading or block label remains visible. Collapsibility is inherited by every
 subsection: mark the parent once, not each child. Each subsection starts

@@ -39,6 +39,46 @@ class SourceCITests(unittest.TestCase):
         changed = targets.plan(dict(self.settings, theme='another'))
         self.assertNotEqual(first['fingerprint'], changed['fingerprint'])
 
+    def test_first_share_and_repeat_keep_local_notes_private_and_one_page(self):
+        (self.root / 'research.md').write_text('NOT PART OF THE PUBLICATION')
+        self.source.write_text('## Pilot\n\nSee [supporting analysis](research.md).\n')
+        entry = self.repo / 'scripts/build_pages.py'
+        entry.parent.mkdir(); entry.touch()
+        git(self.repo, 'add', 'scripts'); git(self.repo, 'commit', '-m', 'Install topics CI')
+        remote = self.root / 'remote.git'
+        git(self.root, 'init', '--bare', str(remote))
+        git(self.repo, 'remote', 'set-url', 'origin', str(remote))
+        git(self.repo, 'push', 'origin', 'main')
+        settings = dict(self.settings, ci_layout='topics', move_source=True)
+        location = 'topics/matsugit/deck.md'
+        with patch.dict(os.environ, {'MATSUGIT_PUBLICATION_STATE':str(self.root / 'receipts')}), \
+             patch.object(source_ci, 'identity', return_value=('git.example.invalid','team/docs','https://git.example.invalid/team/docs')):
+            for i in range(2):
+                original = self.source.read_bytes()
+                cfg, reviewed = source_ci.workspace_plan(settings)
+                self.assertTrue(reviewed['snapshot'])
+                self.assertEqual(reviewed['updating'], bool(i))
+                self.assertEqual(str(Path(reviewed['destination']).relative_to(self.repo)), location)
+                if not i:
+                    # Start from Emacs' publication command; continue with the
+                    # same document and receipt in the plugin.
+                    from matsugit.cli import main
+                    self.assertEqual(main(['publish', str(self.source), '--share-source', '--yes',
+                        '--repo', str(self.repo), '--build', 'ci', '--ci-layout', 'topics']), 0)
+                else:
+                    publish(cfg, confirmed=True)
+                names = git(remote, 'ls-tree','--name-only','-r','main','--','topics').splitlines()
+                self.assertEqual(names, [location])
+                shared = git(remote, 'show', 'main:'+location)
+                self.assertIn('supporting analysis', shared)
+                self.assertNotIn('research.md', shared)
+                self.assertNotIn('NOT PART', shared)
+                self.assertEqual(self.source.read_bytes(), original)
+                self.source.write_text(self.source.read_text() + '\nMore evidence.\n')
+            (self.repo / location).write_text('A colleague changed this document.\n')
+            with self.assertRaisesRegex(Error, 'changed'):
+                source_ci.workspace_plan(settings)
+
     def test_missing_ci_and_unsafe_source_directory(self):
         (self.repo / '.matsugit-ci/build.py').unlink()
         with self.assertRaisesRegex(Error, 'not installed'): source_ci.layout(self.settings)

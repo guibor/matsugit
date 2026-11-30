@@ -241,17 +241,21 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
       context = info; contextOwner = view(); progress.textContent = '';
       if (info.mode === 'new') {
         const select = $('share-destination'); select.replaceChildren();
+        const previous = publication.receipt();
         for (const target of info.targets) {
           // The name alone means little to a newcomer; say where the project lives.
           let host = ''; try { host = new URL(target.project_url).hostname; } catch {}
-          const option = new Option(host ? `${target.label} (${host})` : target.label, target.name, false, target.name === info.default);
+          const option = new Option(host ? `${target.label} (${host})` : target.label, target.name, false,
+            target.name === (info.targets.find(t => t.name === previous?.target && t.project_url === previous.project_url)?.name || info.default));
           option.dataset.label = target.label; select.add(option);
         }
         if (!info.targets.length) {
           paint({title: 'Not shared yet', detail: 'No project is connected on this computer. Connect your GitLab or GitHub project once; after that, sharing is one click.', action: 'Connect a project...', next: 'connect'});
           return;
         }
-        paint({title: 'Not shared yet', detail: 'Sharing puts this deck into your project, so others can open it and the project\'s site can show it. You will see exactly what is sent before anything leaves this computer.' + (dirty() ? '\n\nYour unsaved changes are saved first.' : ''),
+        paint({title: previous?.revision ? 'Review publication' : 'Not shared yet', detail: (previous?.revision
+          ? 'Your source stays on this computer. Review the destination before updating the shared page.'
+          : 'Choose the project where people should read this file. The next step shows what will be sent and whether the original will move.') + (dirty() ? '\n\nYour unsaved changes are saved first.' : ''),
           action: 'See what will be shared', next: 'plan-new', pick: true, steps: {save: dirty() ? 'next' : 'done', send: dirty() ? 'todo' : 'next'}});
       } else if (dirty()) {
         paint({title: 'You have unsaved changes', detail: `The next step saves them and looks in ${destination(info)} for changes from others. Nothing is sent yet.`, action: 'Save and check', next: 'check',
@@ -346,8 +350,13 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
         const data = job.result;
         context.plan = {id: job.job, args, deployment: data.deployment};
         progress.textContent = '';
-        paint({title: 'Ready to share', detail: [`Your deck moves into ${data.project_url}, in the folder ${data.directory}.`,
-          'A link stays where the file is now, so it still opens from there.',
+        const placement = data.snapshot
+          ? [`${data.updating ? 'Update the existing page' : 'Publish a copy'}: ${data.directory}/${data.source_file}.`,
+             'Your original stays here. Local document links become text; the linked documents are not sent.']
+          : data.relocation ? [`Your deck moves into ${data.project_url}, in the folder ${data.directory}.`,
+             'A link stays where the file is now, so it still opens from there.']
+          : [`Update the document in ${data.directory}. Nothing moves.`];
+        paint({title: 'Ready to share', detail: [...placement,
           `${Object.keys(data.files || {}).length || 1} file(s) are sent. Anyone with access to the project will see them, including notes hidden from the slides.`,
           'The project then rebuilds its site.'].join('\n'), action: 'Share now', next: 'send-new', steps: {save: 'done', send: 'next', project: destination(context)}});
       } else if (doing === 'send-new') {

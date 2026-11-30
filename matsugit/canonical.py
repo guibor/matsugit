@@ -52,6 +52,9 @@ def plan(settings):
         if not settings.get('move_source'):
             raise Error('Choose move-and-link explicitly')
         folder = inside(repo, str(Path(directory) / settings['slug']))
+        record = repo / 'matsugit-publications' / directory / (source.stem + ('.org' if source.suffix.lower() == '.org' else '.md') + '.json')
+        if (folder / MANIFEST).is_file() or (kind == 'topics' and record.is_file()):
+            raise adopt.SnapshotRequired('There is already a published copy. Update the existing page instead of moving to a new URL.')
         if folder.exists():
             raise Error('Move-and-link requires a new destination folder; reconcile an existing published copy explicitly')
         if kind == 'topics':

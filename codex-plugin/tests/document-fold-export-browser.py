@@ -38,7 +38,8 @@ with tempfile.TemporaryDirectory(prefix='matsugit-fold-export-') as tmp:
             ('all', '', '', 'document-collapsible: true\n'),
         ):
             source = root / (mode + '.md')
-            text = '---\ntitle: Folding example\n' + yaml + '---\n\n' + BODY % (marker, block)
+            heading = '# Reading brief {#brief' + (' .collapsible' if mode == 'all' else '') + '}\n\nIntroduction stays visible.\n\n'
+            text = '---\ntitle: Folding example\n' + yaml + '---\n\n' + heading + BODY % (marker, block)
             source.write_text(text)
             output = root / mode
             subprocess.run(['python3', str(ROOT/'bin/matsugit'), 'render', str(source),
@@ -47,6 +48,8 @@ with tempfile.TemporaryDirectory(prefix='matsugit-fold-export-') as tmp:
             page.goto((output/'index.html').as_uri())
             page.wait_for_load_state('load')
             assert source.read_text() == text
+            assert page.get_by_text('Introduction stays visible.', exact=True).is_visible()
+            assert not page.locator('h1 button.ff-fold-toggle, #brief.ff-folded, #title-block-header .ff-fold-toggle').count()
             if mode == 'default':
                 assert page.locator('.ff-fold-toggle').count() == 0
                 assert page.get_by_text('Child evidence.', exact=True).is_visible()

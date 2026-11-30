@@ -122,7 +122,11 @@ def main(request):
         raise Error('Unknown workspace action')
     if source.read_bytes().decode('utf-8') != request['text']:
         raise Error('Save the current draft before publishing. The original file was not changed')
-    current = plan(settings)
+    if settings.get('move_source') and settings.get('build') == 'ci':
+        from matsugit.source_ci import workspace_plan
+        settings, current = workspace_plan(settings)
+    else:
+        current = plan(settings)
     if settings.get('deployment') not in (None, 'ci', 'push'):
         raise Error('This target requires its private publishing wrapper. Use its existing CLI/Emacs command')
     if action == 'plan':

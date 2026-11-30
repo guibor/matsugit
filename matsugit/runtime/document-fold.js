@@ -17,6 +17,10 @@
     for (const region of marked) for (const section of region.querySelectorAll('section')) foldable.add(section);
     for (const section of foldable) {
       if (!section.children.length) continue;
+      // A root marker passes folding on to its children, but the reader must
+      // never have to open the document itself to see its introduction.
+      if (section.matches('.level1, #title-block-header') ||
+          section.querySelector('h1, #title-block-header, .quarto-title-block')) continue;
       let heading = section.firstElementChild;
       const hasHeading = /^H[1-6]$/.test(heading.tagName);
       if (hasHeading && (section.children.length < 2 || heading.querySelector('.ff-fold-toggle'))) continue;

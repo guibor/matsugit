@@ -101,7 +101,7 @@ to the current document and dialog visit; copying never saves or publishes.
 Accepted external edits retain the existing reversible comparison flow but are
 labelled as applied, distinct from pending changes. `document-fold.js` adds
 disclosures only to opted-in reading sections and blocks, initially collapsed.
-`document-collapsible: true` marks reading headers in the document projection,
+`document-collapsible: true` marks reading headers below H1 in the document projection,
 while `.collapsible` can mark individual headings or fenced divs. No setting
 means no automatic controls. Marked regions pass foldability to all descendant
 sections; each starts collapsed independently. Screen-only CSS folds bodies, fragment navigation

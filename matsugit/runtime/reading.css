@@ -14,7 +14,7 @@ main.content table thead th { overflow-wrap: normal; word-break: normal; }
   main.content :is(p, ul, ol) { margin-bottom: .65em; }
   main.content :is(p, blockquote) { max-width: 90ch; }
   main.content table { width: 100%; margin-block: 1em 1.5em; border-collapse: collapse; font-size: .95em; line-height: 1.45; }
-  main.content table :is(th, td) { padding: .52em .75em; min-inline-size: 8ch; vertical-align: top; overflow-wrap: anywhere; border: 0; border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); box-shadow: none; }
+  main.content table :is(th, td) { padding: .52em .75em; min-inline-size: 8ch; vertical-align: top; overflow-wrap: normal; word-break: normal; border: 0; border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); box-shadow: none; }
   main.content table thead th { background: color-mix(in srgb, currentColor 5%, transparent); color: inherit; font-weight: 650; border-bottom: 2px solid color-mix(in srgb, currentColor 32%, transparent); }
   main.content table tbody :is(th, td) { background: transparent; }
   main.content .matsugit-table-scroll { min-width: 0; max-width: 100%; overflow-x: auto; }
@@ -62,10 +62,11 @@ main.content pre { border: 0; border-inline-start: 2px solid currentColor; paddi
 }
 /* Keep comparison labels readable and give peer descriptions equal space. */
 @media screen {
-  main.content .matsugit-auto-columns > .matsugit-table-scroll > table.matsugit-comparison-table {
-    width: 100%; max-width: none; min-width: var(--comparison-min); table-layout: fixed;
+  main.content .matsugit-table-scroll > table.matsugit-comparison-table {
+    width: 100%; max-width: none; min-width: var(--comparison-min); table-layout: auto;
   }
-  main.content .matsugit-auto-columns > .matsugit-table-scroll > table.matsugit-comparison-table > colgroup > col:first-child,
+  main.content .matsugit-comparison-table thead th:not(:first-child) { width: var(--comparison-peer); }
+  main.content .matsugit-table-scroll > table.matsugit-comparison-table > colgroup > col:first-child,
   main.content .matsugit-comparison-table thead tr:first-child > :first-child { width: 22% !important; }
   main.content .matsugit-comparison-table tbody tr > :first-child { overflow-wrap: normal; word-break: normal; }
 }
