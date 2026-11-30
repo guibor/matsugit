@@ -60,3 +60,12 @@ main.content pre { border: 0; border-inline-start: 2px solid currentColor; paddi
   .matsugit-desktop-outline > summary { display: none; }
   .matsugit-table-scroll { display: contents; }
 }
+/* Keep comparison labels readable and give peer descriptions equal space. */
+@media screen {
+  main.content .matsugit-auto-columns > .matsugit-table-scroll > table.matsugit-comparison-table {
+    width: 100%; max-width: none; min-width: var(--comparison-min); table-layout: fixed;
+  }
+  main.content .matsugit-auto-columns > .matsugit-table-scroll > table.matsugit-comparison-table > colgroup > col:first-child,
+  main.content .matsugit-comparison-table thead tr:first-child > :first-child { width: 22% !important; }
+  main.content .matsugit-comparison-table tbody tr > :first-child { overflow-wrap: normal; word-break: normal; }
+}

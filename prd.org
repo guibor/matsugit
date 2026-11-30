@@ -1,5 +1,11 @@
 #+title: matsugit product requirements
 
+* Saved views and comparison tables (2026-11-30)
+Repeated opens should not fill recovery storage with identical clean views.
+Keep unsaved table edits and concurrent drafts independently recoverable.
+In a reading table that compares several prose descriptions against short row
+labels, give comparable descriptions equal space; preserve authored widths.
+
 * Edit multiline pipe-table cells (2026-11-30)
 Opening and applying a simple pipe table with single or consecutive HTML
 line breaks preserves its cell formatting and blank lines. Apply changes the

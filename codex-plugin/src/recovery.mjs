@@ -2,10 +2,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {checkedText} from './store.mjs';
+import {checkedText, readSource} from './store.mjs';
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const MAX_RECORD = 12 * 1024 * 1024;
+const savedView = record => record.owner && record.text === record.base && !record.view.tableDraft && !record.view.restorePending;
 export function recoveryDirectory() {
   if (process.env.MATSUGIT_RECOVERY_DIR || process.env.FOLIOFORGE_RECOVERY_DIR) {
     return process.env.MATSUGIT_RECOVERY_DIR || process.env.FOLIOFORGE_RECOVERY_DIR;
@@ -89,13 +90,14 @@ export class RecoveryStore {
         const record = this.read(name.slice(0, -5));
         if (identity !== undefined && record.identity !== identity) continue;
         items.push({id: record.id, name: record.name, owner: record.owner, updated: record.updated,
-          dirty: record.text !== record.base || !!record.view.tableDraft, token: record.token});
+          dirty: record.text !== record.base || !!record.view.tableDraft || !!record.view.restorePending,
+          workspaceView:record.workspaceView === true, token: record.token});
       } catch { unreadable++; }
     }
     items.sort((a, b) => b.updated - a.updated || a.id.localeCompare(b.id));
     return {items, unreadable};
   }
-  begin({owner = null, resourceUri, name = 'Untitled.md'}) {
+  begin({owner = null, resourceUri, name = 'Untitled.md', workspaceView = false}) {
     if (owner !== null && (typeof owner !== 'string' || !path.isAbsolute(owner))) throw Error('Invalid recovery owner.');
     if (typeof name !== 'string' || name.length > 512 || (resourceUri && (typeof resourceUri !== 'string' || resourceUri.length > 4096))) {
       throw Error('Invalid recovery document.');
@@ -105,7 +107,8 @@ export class RecoveryStore {
     const id = randomUUID();
     // A new viewer always gets a separate writer, including after restoration.
     // No two processes ever overwrite the same recovery file.
-    this.writers.set(id, {owner, identity, name, generation: -1});
+    this.writers.set(id, {owner, identity, name, generation: -1,
+      workspaceView, savedId: items.find(item => item.workspaceView && !item.dirty)?.id});
     return {id, candidate: items[0] ? this.read(items[0].id) : null};
   }
   checkpoint(id, generation, snapshot, owner = null) {
@@ -115,27 +118,67 @@ export class RecoveryStore {
     if (generation <= writer.generation) return {stale: true};
     checkedText(snapshot.text); checkedText(snapshot.base);
     return this.locked(id, () => {
-      if (writer.generation >= 0 && !fs.existsSync(this.file(id))) throw Error('Recovery copy was removed; reopen the workspace to resume checkpoints.');
+      if (writer.generation >= 0 && !writer.sharedOnly && !fs.existsSync(this.file(id))) throw Error('Recovery copy was removed; reopen the workspace to resume checkpoints.');
       const record = {version: 1, id, token: randomUUID(), identity: writer.identity, owner: writer.owner, name: writer.name,
-        text: snapshot.text, base: snapshot.base, view: preferences(snapshot.view), updated: Date.now()};
+        text: snapshot.text, base: snapshot.base, view: preferences(snapshot.view), updated: Date.now(), workspaceView:writer.workspaceView};
+      const own = this.file(id);
+      // A clean viewer may refresh an existing clean view, never claim its
+      // writer. Its first independent edit always gets its own private file.
+      if (writer.workspaceView && !fs.existsSync(own) && savedView(record) && writer.savedId && writer.savedId !== id) {
+        try {
+          const reused = this.locked(writer.savedId, () => {
+            const prior = this.read(writer.savedId);
+            if (!prior.workspaceView || !savedView(prior) || prior.identity !== record.identity || prior.text !== record.text) return false;
+            this.write(writer.savedId, JSON.stringify({...record, id:writer.savedId}));
+            return true;
+          });
+          if (reused) {
+            writer.generation = generation; writer.sharedOnly = true;
+            return {updated:record.updated};
+          }
+        } catch (error) { if (error.code !== 'ENOENT' && !error.message.includes('busy')) throw error; }
+      }
       const bytes = JSON.stringify(record);
       if (Buffer.byteLength(bytes) > MAX_RECORD) throw Error('Recovery copy exceeds its size limit.');
       const entries = fs.readdirSync(this.directory).filter(name => /^[a-f0-9-]{36}\.json$/.test(name));
-      const file = this.file(id);
       let size = Buffer.byteLength(bytes);
       for (const entry of entries) if (entry !== id + '.json') size += fs.lstatSync(path.join(this.directory, entry)).size;
-      if ((!entries.includes(id + '.json') && entries.length >= this.maxRecords) || size > this.maxBytes) {
-        throw Error('Recovery storage is full. Download drafts and remove unwanted copies from Recover workspaces. Nothing was deleted.');
+      const count = entries.length + Number(!entries.includes(id + '.json'));
+      if (count > this.maxRecords || size > this.maxBytes) {
+        let verified = false;
+        if (savedView(record)) {
+          try { verified = readSource(owner) === record.text; } catch { /* A missing source needs a backup. */ }
+        }
+        if (writer.workspaceView && verified && !fs.existsSync(own)) {
+          writer.generation = generation; writer.sharedOnly = true;
+          return {updated:record.updated, savedOnDisk:true};
+        }
+        // Keep legacy files intact. Already-saved views cannot consume the
+        // reserve for unsaved drafts. Unknown or damaged records count as drafts.
+        let important = 1, importantBytes = Buffer.byteLength(bytes);
+        if (count <= 2*this.maxRecords && size <= 2*this.maxBytes) {
+          for (const entry of entries) {
+            if (entry === id + '.json') continue;
+            try { if (savedView(this.read(entry.slice(0,-5)))) continue; } catch { /* retain */ }
+            important++; importantBytes += fs.lstatSync(path.join(this.directory,entry)).size;
+          }
+        } else important = Infinity;
+        if (important > this.maxRecords || importantBytes > this.maxBytes) {
+          throw Error(`Recovery storage is full (${entries.length} copies, ${Math.ceil(size/1048576)} MiB including this edit). Your latest edit is not backed up. Save or download it before closing. Existing copies were kept.`);
+        }
       }
+      this.write(id, bytes);
+      writer.generation = generation; writer.sharedOnly = false;
+      return {updated: record.updated};
+    });
+  }
+  write(id, bytes) {
       const temporary = path.join(this.directory, '.' + randomUUID() + '.tmp');
       try {
         const fd = fs.openSync(temporary, 'wx', 0o600);
         try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-        fs.renameSync(temporary, file);
-        writer.generation = generation;
+        fs.renameSync(temporary, this.file(id));
       } finally { fs.rmSync(temporary, {force: true}); }
-      return {updated: record.updated};
-    });
   }
   locked(id, action) {
     this.prepare();

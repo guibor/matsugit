@@ -67,6 +67,7 @@ let previewToken = '', followingPreview = false, followTimer, origin = 'source',
 let sourceInput = 0;
 let pendingPatch, displayedBase, frameReadyTimer, frameOverdue=false;
 let recoveryId, recoveryGeneration = 0, recoveryTimer, recoveryPending = false, recoveryPromise, recoveryCandidate;
+let recoveryRetryAfter = 0;
 let restoredPosition = false;
 let presentation = null;
 let tables;
@@ -1157,6 +1158,7 @@ async function load(data, {acceptRevision = null} = {}) {
   readSequence++;
   state.loading = true;
   recoveryId = null; recoveryGeneration = 0; recoveryPending = false; recoveryCandidate = null;
+  recoveryRetryAfter = 0;
   clearTimeout(recoveryTimer); $('recovery-banner').hidden = true; $('recovery-status').textContent = '';
   editor.dispatch({effects: editability.reconfigure(editable(false))});
   origin = 'source'; outlineRevision = -1;
@@ -1207,7 +1209,7 @@ async function load(data, {acceptRevision = null} = {}) {
     editor.dispatch({selection: {anchor: Math.min(start, source.length)}});
     if (!demo) {
       try {
-        const recovered = await call('matsugit_recovery_begin', {...recoveryScope(), name: state.name});
+        const recovered = await call('matsugit_recovery_begin', {...recoveryScope(), name: state.name,workspaceView:true});
         if (sequence !== loadSequence) return;
         recoveryId = recovered.id;
         const candidate = suppliedRecovery || recovered.candidate;
@@ -1267,7 +1269,7 @@ async function follow(workspace) {
     base: workspace.text, etag: workspace.etag, writable: true, conflict: false, saveError: null, fileReceipt: null});
   externalChange = null; state.fileMissing = false; mergeAttempt = null; readSequence++;
   try {
-    recoveryId = (await call('matsugit_recovery_begin', {...recoveryScope(), name: state.name})).id;
+    recoveryId = (await call('matsugit_recovery_begin', {...recoveryScope(), name: state.name,workspaceView:true})).id;
     recoveryGeneration = 0;
   } catch (error) { recoveryFailure(error); }
   refreshControls(); scheduleRecovery(); void refreshThemes();
@@ -1323,6 +1325,7 @@ function applyRecovery(record) {
   if(record.view?.tableDraft)setTimeout(()=>tables.restore(record.view.tableDraft),0);
 }
 function recoveryFailure(error) {
+  if (error.message.includes('Recovery storage is full')) recoveryRetryAfter = Date.now() + 30000;
   $('recovery-status').textContent = 'Draft backup unavailable';
   $('recovery-status').title = error.message; $('recovery-status').dataset.error = 'true';
 }
@@ -1330,8 +1333,8 @@ function scheduleRecovery() {
   if (demo || state.loading || !recoveryId) return;
   if (recoveryCandidate && !dirty()) return;
   recoveryPending = true;
-  $('recovery-status').textContent = 'Backing up draft...';
-  clearTimeout(recoveryTimer); recoveryTimer = setTimeout(flushRecovery, 600);
+  if (Date.now() >= recoveryRetryAfter) $('recovery-status').textContent = 'Backing up draft...';
+  clearTimeout(recoveryTimer); recoveryTimer = setTimeout(flushRecovery, Math.max(600,recoveryRetryAfter-Date.now()));
 }
 async function flushRecovery() {
   clearTimeout(recoveryTimer);
@@ -1347,7 +1350,7 @@ async function flushRecovery() {
       catch (error) {
         if (error.message !== 'Recovery workspace expired; reopen recovery before continuing.'
             || sequence !== loadSequence || recoveryId !== id) throw error;
-        const fresh = await call('matsugit_recovery_begin', {...recoveryScope(), name:state.name});
+        const fresh = await call('matsugit_recovery_begin', {...recoveryScope(), name:state.name,workspaceView:true});
         if (sequence !== loadSequence || recoveryId !== id) return;
         recoveryId = fresh.id; recoveryGeneration = 0;
         result = await call('matsugit_recovery_checkpoint', {...snapshot, ...recoveryScope(),
@@ -1355,8 +1358,9 @@ async function flushRecovery() {
       }
       if (sequence !== loadSequence) return;
       $('recovery-status').dataset.error = 'false';
-      $('recovery-status').textContent = recoveryPending ? 'Backing up draft...' : 'Draft backed up';
-      $('recovery-status').title = `Private recovery copy: ${new Date(result.updated).toLocaleString()}. Original file not saved.`;
+      recoveryRetryAfter = 0;
+      $('recovery-status').textContent = recoveryPending ? 'Backing up draft...' : result.savedOnDisk ? 'Saved to file' : 'Draft backed up';
+      $('recovery-status').title = result.savedOnDisk ? 'The file already contains this text. No extra recovery copy needed.' : `Private recovery copy: ${new Date(result.updated).toLocaleString()}. Original file not saved.`;
     } catch (error) { if (sequence === loadSequence) recoveryFailure(error); }
   })();
   try { await recoveryPromise; } finally { recoveryPromise = null; }

@@ -70,4 +70,17 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         }""")
         assert lines == 1, (width, lines)
         assert page.evaluate("document.documentElement.scrollWidth") <= width
+    source.write_text("| Capability | Standard | Premium |\n|---|---|---|\n"
+                      "| Unprotected intersections | " + "Review the next decision. "*4 +
+                      " | " + "Record both the diagnosis and the recommended action. "*8 + "|\n")
+    output = Path(tmp) / "comparison"
+    subprocess.run([root / "bin/matsugit", "render", source, "--only", "document",
+                    "--theme", os.getenv("MATSUGIT_WIDTH_THEME","default"), "--output", output], check=True)
+    for width in (390, 1120, 1440):
+        page.set_viewport_size({"width":width,"height":900})
+        page.goto((output / "index.html").as_uri())
+        cells = page.locator("table.matsugit-comparison-table tbody tr").first
+        sizes = cells.evaluate("""r => [...r.cells].map(c=>c.getBoundingClientRect().width)""")
+        assert .19 <= sizes[0]/sum(sizes) <= .25 and abs(sizes[1]-sizes[2]) <= 2, (width,sizes)
+        assert page.evaluate("document.documentElement.scrollWidth") <= width
     browser.close()

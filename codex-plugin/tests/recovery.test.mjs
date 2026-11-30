@@ -84,6 +84,33 @@ test('corrupt records and interrupted locks are retained; other viewers can reco
   assert.equal(fs.readFileSync(corrupt, 'utf8'), '{truncated');
 });
 
+test('reopening a saved file shares view settings but never draft writers', t => {
+  const store = setup(t,{maxRecords:1}), owner = path.join(path.dirname(store.directory),'draft.md');
+  fs.writeFileSync(owner,'saved');
+  const clean = {text:'saved',base:'saved',view:{}};
+  for(let i=0;i<12;i++) store.checkpoint(store.begin({owner,workspaceView:true}).id,0,clean,owner);
+  assert.equal(store.list().items.length,1);
+  const a = store.begin({owner,workspaceView:true}).id, b = store.begin({owner,workspaceView:true}).id;
+  store.checkpoint(a,1,clean,owner);
+  store.checkpoint(a,2,{...clean,text:'my edits'},owner);
+  assert.throws(()=>store.checkpoint(b,1,{...clean,text:'other edits'},owner),/full/);
+  assert.equal(store.read(a).text,'my edits');
+  assert.equal(store.list().items.length,2);
+  assert.equal(fs.readFileSync(owner,'utf8'),'saved');
+});
+
+test('at quota an already-saved view needs no copy; pending tables never count as saved', t => {
+  const store = setup(t,{maxRecords:1}), owner = path.join(path.dirname(store.directory),'draft.md');
+  fs.writeFileSync(owner,'saved');
+  const existing=store.begin({}).id; store.checkpoint(existing,0,snapshot('keep'));
+  const id=store.begin({owner,workspaceView:true}).id, clean={text:'saved',base:'saved',view:{}};
+  assert.equal(store.checkpoint(id,0,clean,owner).savedOnDisk,true);
+  assert.throws(()=>store.checkpoint(id,1,{...clean,view:{tableDraft:{
+    from:0,to:5,format:'markdown',source:'saved',html:'unsaved cell'
+  }}},owner),/full/);
+  assert.equal(store.read(existing).text,'keep');
+});
+
 test('rejects traversal, nonprivate files and symlinks without following them', t => {
   const store = setup(t), {id} = store.begin({});
   assert.throws(() => store.read('../outside'), /Invalid/);

@@ -1,5 +1,12 @@
 # matsugit design
 
+Ordinary saved views of the same local file may share a recovery record while
+their text is identical. Each window writes its own record when its draft
+changes. Explicit pre-merge backups never use the view-sharing shortcut.
+At quota, a saved local file is checked against disk before skipping a new
+view backup. A separate bounded allowance keeps saved views from displacing
+unsaved edits; no existing copies are automatically deleted.
+
 The visual table editor treats an attribute-free HTML break in Markdown as a
 hard break, not as arbitrary HTML. Its round-trip check includes break positions.
 

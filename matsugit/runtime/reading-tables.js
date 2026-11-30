@@ -8,6 +8,20 @@ document.addEventListener('DOMContentLoaded', () => {
     box.className = 'matsugit-table-scroll';
     table.before(box);
     box.append(table);
+    // A label plus comparable prose columns is not a numeric data grid.
+    // Leave authored proportions, spanning cells and short-value tables alone.
+    if (box.closest('.matsugit-auto-columns') && table.tHead?.rows.length === 1) {
+      const n = table.tHead.rows[0].cells.length;
+      const rows = Array.from(table.tBodies).flatMap(body => Array.from(body.rows));
+      if (n >= 3 && n <= 5 && rows.length &&
+          rows.every(row => row.cells.length === n && Array.from(row.cells).every(c => c.colSpan === 1 && c.rowSpan === 1))) {
+        const lengths = Array.from({length:n}, (_,i) => Math.max(...rows.slice(0,100).map(r => r.cells[i].textContent.trim().length)));
+        if (lengths[0] >= 10 && lengths[0] <= 90 && lengths.slice(1).every(v => v >= 42)) {
+          table.classList.add('matsugit-comparison-table');
+          table.style.setProperty('--comparison-min', (18 + 22*(n-1))+'ch');
+        }
+      }
+    }
     const update = () => {
       if (box.scrollWidth > box.clientWidth + 1) {
         box.tabIndex = 0;

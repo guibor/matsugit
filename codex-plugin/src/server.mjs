@@ -210,7 +210,7 @@ serveStdio(() => {
     inputSchema:z.object({...scope,id:z.string().regex(/^(?:[0-9]{1,18}|git:[a-f0-9]{40,64})$/)}), annotations:readOnly},
     guard(async (args,context) => result(await checkpoints.run(args.id.startsWith('git:') ? 'git-read' : 'read',historyOwner(args,context),{id:args.id}))));
   server.registerTool('matsugit_recovery_begin', {description: 'Prepare a private recovery copy for this viewer; does not save the document.', ...appOnly,
-    inputSchema: z.object({...scope, name: z.string().max(512)}), annotations: {readOnlyHint: false, destructiveHint: false, openWorldHint: false}},
+    inputSchema: z.object({...scope, name: z.string().max(512), workspaceView:z.boolean().optional()}), annotations: {readOnlyHint: false, destructiveHint: false, openWorldHint: false}},
     guard(async (args, context) => {
       const data = recovery.begin({...args, owner: recoveryOwner(args, context)});
       return appResult({id: data.id}, {candidate: data.candidate});
