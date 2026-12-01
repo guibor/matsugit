@@ -42,6 +42,7 @@ import {changeReview} from './change-review.mjs';
 import {publicationStatus} from './publication-status.mjs';
 import {storyView} from './story.mjs';
 import {slideAgent} from './slide-agent.mjs';
+import {storyAgent} from './story-agent.mjs';
 import {slideAgentSender} from './slide-agent-request.mjs';
 import {fileDownloads} from './download.mjs';
 import {setupCheck} from './setup-check.mjs';
@@ -261,6 +262,12 @@ const agentSlide = slideAgent({
 const peek = slidePeek({call, snapshot:() => ({text:text(), name:state.name, session:state.session,
   revision:state.revision, theme:$('theme').value.trim(),
   html:state.revisions.slides === state.revision ? state.rendered?.slides : null})});
+storyAgent({call, read:resourceRead, notice, sender:()=>slideAgentSender(app,extensions),
+  snapshot:()=>({key:JSON.stringify([loadSequence,state.session,state.uri,state.name]),text:text(),etag:state.etag,
+    saved:state.base,org:state.name?.toLowerCase().endsWith('.org'),
+    ready:!!state.etag && !demo && !state.loading && !state.saving && !state.merging && !state.conflict &&
+      !state.incomingReady && !tables.pending() && !state.delivering && state.writable}),
+  apply:changes=>editor.dispatch({changes,annotations:isolateHistory.of('full')})});
 story=storyView({editor,state,notice,changed:scheduleRecovery,
   previewSlide:node=>peek.open(node), browseSlides:at=>{
     editor.dispatch({selection:{anchor:at}}); layouts.open(null,'slide');

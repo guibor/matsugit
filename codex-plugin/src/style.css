@@ -145,6 +145,12 @@ button[data-feedback=busy] svg{animation:action-spin 1s linear infinite}
 #story-size[hidden]{display:none}#story-size button{width:30px;height:28px;display:grid;place-items:center;padding:4px}
 #story-position{min-width:58px;text-align:center;font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted)}
 .story-toolbar>button{width:30px;height:30px;display:grid;place-items:center}
+.story-toolbar>#story-agent{width:auto;display:inline-flex;align-items:center;gap:5px;padding:0 8px;font-size:12px}
+#story-agent svg{width:15px;height:15px}
+#story-agent-dialog textarea{box-sizing:border-box;width:100%;min-width:0;resize:vertical;font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:8px}
+#story-agent-dialog pre,#story-agent-list{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto}
+#story-agent-dialog summary{cursor:pointer}
+#story-agent-dialog details,#story-agent-return{margin:8px 0}
 #story-add-slide{display:flex;align-items:center;gap:5px;width:auto;padding:4px 8px;font-size:12px;border:1px solid var(--border)}
 #story-count{font-size:11px;color:var(--muted)}
 #story-list{overflow:auto;flex:1;min-height:0;padding:8px max(12px,calc((100% - 1100px)/2));scroll-padding:16px;container-type:inline-size}

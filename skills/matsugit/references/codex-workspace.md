@@ -1,5 +1,11 @@
 # Codex workspace
 
+In Story, **Edit story with AI** asks about the whole draft outline. For a
+request from that control, propose the order and titles using the supplied
+ticket (`matsugit_propose_story`), or return the proposal as JSON in chat.
+Do not edit the file. The author reviews the proposal and applies it to the
+draft in one undoable step. Use **Edit slide with AI** for a single slide.
+
 Use the globe button, **Open in browser**, in the workspace toolbar to edit the
 same local file in a browser tab. With unsaved writing, choose **Save and open**
 or **Cancel**. Pending conflicts and table edits must be resolved first. This is

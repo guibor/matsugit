@@ -1,6 +1,7 @@
 """AI action against an isolated chat host; no real agent messages or documents."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -59,6 +60,26 @@ with tempfile.TemporaryDirectory(prefix='matsugit-slide-agent-') as tmp:
 
                 button.first.wait_for()
                 assert button.count() == 2
+                # Whole-story review is separate from the scoped slide action.
+                # Use the paste fallback here; protocol.test covers ticket delivery.
+                story = frame.get_by_role('button', name='Edit story with AI')
+                story.click()
+                assert 'Private neighbor' not in frame.locator('#story-agent-outline').text_content()
+                frame.locator('#story-agent-prompt').fill('Lead with the second claim')
+                frame.locator('#story-agent-copy').click()
+                frame.locator('#story-agent-return summary').click()
+                frame.locator('#story-agent-json').fill(json.dumps({'reason':'Decision first',
+                    'slides':[{'slide':2,'title':'Decision first'},{'slide':1}]}))
+                frame.locator('#story-agent-preview').click()
+                frame.locator('#story-agent-apply').wait_for()
+                assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == source
+                frame.locator('#story-agent-apply').click()
+                wait(frame, '!document.querySelector("#story-agent-dialog").open')
+                revised = frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')
+                assert revised.index('## Decision first') < revised.index('## First')
+                assert disk.read_text() == source and messages() == []
+                frame.locator('#undo').evaluate('(el)=>el.click()')
+                assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == source
                 assert button.first.locator('svg').count() == 1
                 for story_mode in ('overview','walkthrough'):
                     frame.locator(f'button[data-story-mode="{story_mode}"]').click()
@@ -109,6 +130,23 @@ with tempfile.TemporaryDirectory(prefix='matsugit-slide-agent-') as tmp:
                 assert disk.read_text() == source
                 close()
                 if mode == 'standard':
+                    story.click()
+                    frame.locator('#story-agent-prompt').fill('Lead with evidence')
+                    frame.locator('#story-agent-send').click()
+                    wait(frame, 'document.querySelector("#story-agent-status").textContent.includes("Sent.")')
+                    outline_request = messages()[-1]['content'][0]['text']
+                    assert 'Private neighbor' not in outline_request and 'Another claim' in outline_request
+                    ticket = re.search(r'with ticket ([0-9a-f-]{36})', outline_request).group(1)
+                    reply = {'method':'tools/call','params':{'name':'matsugit_propose_story', 'arguments':{
+                        'ticket':ticket,'plan':{'reason':'Decision first','slides':[{'slide':2},{'slide':1}]}}}}
+                    with urlopen(Request(base+'/rpc',data=json.dumps(reply).encode())) as response:
+                        assert not json.load(response)['result'].get('isError')
+                    frame.locator('#story-agent-check').click()
+                    frame.locator('#story-agent-apply').wait_for()
+                    edit(source+'\nNew typing while the proposal was pending.\n')
+                    frame.locator('#story-agent-apply').click()
+                    wait(frame, 'document.querySelector("#story-agent-status").textContent.includes("Nothing applied")')
+                    assert disk.read_text() == source and frame.evaluate('matsugitWorkspace.editor.state.doc.toString()').endswith('pending.\n')
                     assert not errors, errors
                     page.close(); continue
 

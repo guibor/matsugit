@@ -239,6 +239,7 @@ problem in the deck. It wires together focused modules:
 | `outline.mjs` | Folding by heading depth | `setOutlineDepth()`, `outlineKeys()` |
 | `preview.js` | Preview iframe, position sync, in-place patches | `previewHtml()`, `patchedHtml()` |
 | `slide-agent.mjs`, `slide-agent-request.mjs` | "Edit slide with AI" request to the current chat | `slideAgent()`, `slideAgentRequest()` |
+| `story-agent.mjs`, `story-proposal.mjs` | Draft outline review, expiring proposal ticket, checked and undoable apply | `storyAgent()`, `prepareStory()` |
 | `share.mjs` | **One Share button**: first share, later changes, colleagues' changes, site state | `share()`; `plainBlocked()` restates Git refusals |
 | `delivery.js`, `download.mjs`, `git-exchange.js`, `publication-status.mjs` | Export and the detailed publish, Git sync and status dialogs; `delivery()` returns the job runner Share reuses | |
 | `merge-dialog.mjs`, `change-review.mjs`, `save-status.mjs` | External-change review and save state | |

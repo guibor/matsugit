@@ -6,6 +6,7 @@ import {z} from 'zod';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import {randomUUID} from 'node:crypto';
 import {version} from '../package.json';
 // The guided sample deck: one source, shared with `matsugit template tour`.
 import tourDeck from '../../matsugit/templates/tour.md';
@@ -60,6 +61,31 @@ const guard = fn => async (...args) => {
 };
 serveStdio(() => {
   const server = new McpServer({name: 'matsugit', version});
+  const proposals = new Map();
+  function slot(ticket) {
+    const item = proposals.get(ticket);
+    if (!item || Date.now() >= item.expires) throw Error('This story review expired. Start a new one.');
+    return item;
+  }
+  server.registerTool('matsugit_story_review', {description:'Start or check a temporary story proposal. No document access or writes.', ...appOnly,
+    inputSchema:z.object({ticket:z.string().uuid().optional()})}, guard(async ({ticket}) => {
+    if (ticket) return result({plan:slot(ticket).plan});
+    for (const [id, item] of proposals) if (item.expires <= Date.now()) proposals.delete(id);
+    if (proposals.size >= 32) proposals.delete(proposals.keys().next().value);
+    const id = randomUUID();
+    proposals.set(id, {expires:Date.now()+30*60*1000, plan:null});
+    return result({ticket:id});
+  }));
+  server.registerTool('matsugit_propose_story', {title:'Propose a revised story outline',
+    description:'Return a proposal to the open Story review that supplied the ticket. Only the author can apply it. No document access, file writes or publication.',
+    inputSchema:z.object({ticket:z.string().uuid(), plan:z.object({reason:z.string().min(1).max(2400),
+      slides:z.array(z.object({slide:z.number().int().min(1).max(200),title:z.string().min(1).max(240).optional()})).min(1).max(200)})}),
+    annotations:{destructiveHint:false,openWorldHint:false}}, guard(async ({ticket,plan}) => {
+    const item = slot(ticket);
+    if (item.plan) throw Error('A proposal already exists for this request.');
+    item.plan = plan;
+    return result({received:true,applied:false});
+  }));
   server.registerTool('matsugit_doctor', {title:'Check matsugit setup',
     description:'Check local preview and editor prerequisites, with versions and concrete next steps. Read-only: no installs, network requests, login, document reads or settings changes.',
     inputSchema:z.object({}), annotations:readOnly}, guard(async () => result({...await diagnostics.run(),

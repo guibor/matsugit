@@ -1,5 +1,10 @@
 #+title: matsugit product requirements
 
+* Review the whole narrative (2026-12-01)
+Story offers an outline-level AI request alongside its existing per-slide edit.
+Sending the draft outline never saves it. Review before applying titles and
+within-section moves as one undoable change; refuse stale proposals.
+
 * Saved views and comparison tables (2026-11-30)
 Repeated opens should not fill recovery storage with identical clean views.
 Keep unsaved table edits and concurrent drafts independently recoverable.
