@@ -1,5 +1,10 @@
 #+title: matsugit product requirements
 
+* Reading hierarchy (2026-12-02)
+The document title must be recognisable above the first section even when
+both use H1. Keep section headings compact, retain the theme colours, and
+do not change the authored outline, folding, or slide typography.
+
 * Review the whole narrative (2026-12-01)
 Story offers an outline-level AI request alongside its existing per-slide edit.
 Sending the draft outline never saves it. Review before applying titles and

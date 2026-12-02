@@ -1,5 +1,14 @@
 /* Keep whole header words in the table's intrinsic column measurements. */
 main.content table thead th { overflow-wrap: normal; word-break: normal; }
+/* Quarto emits the metadata title and top-level sections as H1s. Style by role. */
+main.content #title-block-header h1.title {
+  font-family: var(--bs-body-font-family, inherit);
+  font-size: 1.625rem; font-weight: 700; line-height: 1.16;
+  text-wrap: balance; margin-block: .6rem .4rem;
+}
+main.content:has(#title-block-header h1.title) section.level1 > h1 {
+  font-size: 1.1875rem; font-weight: 600; line-height: 1.3;
+}
 /* The page follows the viewport; only running prose has a reading measure. */
 @media screen {
   html:has(main.content) { font-size: 100%; }

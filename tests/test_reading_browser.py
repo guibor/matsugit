@@ -2,6 +2,41 @@
 import os
 from pathlib import Path
 import unittest
+import importlib.util
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+@unittest.skipUnless(shutil.which('quarto') and importlib.util.find_spec('playwright'),
+                     'needs Quarto and a Playwright Chromium installation')
+class ReadingTitleTests(unittest.TestCase):
+    def test_document_title_outweighs_sections_on_screen_and_paper(self):
+        from playwright.sync_api import sync_playwright
+        source = Path(__file__).parent / 'fixtures/reading-title.md'
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as p:
+            chrome = os.environ.get('CHROME') or p.chromium.executable_path
+            if not Path(chrome).is_file():
+                self.skipTest('no Chromium installed')
+            subprocess.run([sys.executable, '-m', 'matsugit', 'render', str(source),
+                            '--theme', 'default', '--only', 'document', '--output', directory], check=True)
+            browser = p.chromium.launch(executable_path=chrome)
+            try:
+                for width, media in ((1280, 'screen'), (390, 'screen'), (800, 'print')):
+                    page = browser.new_page(viewport={'width':width,'height':800})
+                    page.emulate_media(media=media)
+                    page.goto((Path(directory)/'index.html').as_uri())
+                    title = page.locator('#title-block-header h1.title')
+                    section = page.locator('#field-guide > h1')
+                    self.assertEqual(title.count(), 1)
+                    size = '(el) => parseFloat(getComputedStyle(el).fontSize)'
+                    self.assertGreaterEqual(title.evaluate(size) / section.evaluate(size), 1.27)
+                    self.assertEqual(section.inner_text(), 'Field guide')
+                    self.assertTrue(title.evaluate('(el) => el.scrollWidth <= el.clientWidth+1'))
+                    page.close()
+            finally:
+                browser.close()
 
 
 @unittest.skipUnless(os.environ.get('MATSUGIT_READING_OUTPUT'), 'Set rendered structured.md output')

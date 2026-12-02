@@ -554,3 +554,7 @@ If the author types during a cold render, its result can be the base for the
 next draft without being displayed. The renderer decides whether an edit is
 patchable; structural changes still get a full render. Loading a different
 document discards this temporary base.
+
+Document reading styles distinguish the Quarto title block from authored H1
+sections by role, including in print. Untitled documents retain their normal
+heading scale; heading levels and anchors are not rewritten for styling.
