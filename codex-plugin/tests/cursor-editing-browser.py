@@ -58,7 +58,11 @@ with tempfile.TemporaryDirectory(prefix='matsugit-cursor-editing-') as temporary
                 page.set_viewport_size({'width': width, 'height': 1000})
                 page.wait_for_timeout(150)
                 assert frame.evaluate('document.documentElement.scrollWidth <= innerWidth')
-                assert frame.locator('#editor').bounding_box()['height'] >= 150
+                heights = frame.evaluate("""Object.fromEntries(
+                    ['#app', 'header', 'nav', '#notice', '#workspace', '#source-pane',
+                     '.source-tools', '#editor', '#preview', 'footer'].map(s =>
+                        [s, Math.round(document.querySelector(s).getBoundingClientRect().height)]))""")
+                assert heights['#editor'] >= 150, (width, heights)
             assert page.evaluate('displayRequests') == []
             assert frame.locator('#workspace-version').inner_text() == json.loads(
                 (ROOT / 'codex-plugin/package.json').read_text())['version']

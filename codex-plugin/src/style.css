@@ -416,6 +416,7 @@ nav{padding:7px 14px;gap:10px;background:var(--muted-bg)}
 #check-status[data-kind=tip]{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,var(--border))}
 .render-actions{color:var(--muted)}#theme{border-radius:6px;padding:4px 6px}
 .source-tools{padding:6px 10px;gap:8px;background:var(--bg)}
+@media(max-width:480px){#workspace[data-layout=split] .source-tools{padding:3px 6px;gap:3px 4px}}
 #view-options{width:28px;height:28px;min-height:28px;display:none;place-items:center;margin-left:0!important;color:var(--muted)}
 #view-options svg{width:15px;height:15px}#view-options[aria-pressed=true]{color:var(--accent);background:var(--accent-soft)}
 /* Formatted view reads as a document: no line numbers, quiet structure marks,

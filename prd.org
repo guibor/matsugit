@@ -1,5 +1,10 @@
 #+title: matsugit product requirements
 
+* Narrow inline editing (2026-12-02)
+At a 390 px chat width, returning from Story to Split must still leave at
+least 150 px for typing in the standard 760 px inline workspace. Keep the
+slide preview and source controls accessible without horizontal scrolling.
+
 * Reading hierarchy (2026-12-02)
 The document title must be recognisable above the first section even when
 both use H1. Keep section headings compact, retain the theme colours, and

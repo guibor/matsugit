@@ -1,5 +1,9 @@
 # matsugit design
 
+In narrow split views, the source toolbar can wrap. Reduce the space between
+controls, not their hit targets, so an extra toolbar row does not crowd out
+the editor. The desktop layout and user-adjustable divider stay unchanged.
+
 Ordinary saved views of the same local file may share a recovery record while
 their text is identical. Each window writes its own record when its draft
 changes. Explicit pre-merge backups never use the view-sharing shortcut.
