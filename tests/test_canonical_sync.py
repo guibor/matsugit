@@ -146,14 +146,19 @@ class CanonicalTests(unittest.TestCase):
             with self.assertRaises(Error): adopt.plan(self.source, self.repo, 'topics/deck.md')
         self.assertFalse(self.source.is_symlink())
 
-    def test_conversion_and_unrelated_staging_never_move_source(self):
+    def test_move_preserves_format_and_unrelated_index_entries(self):
         with self.assertRaisesRegex(Error, 'format'):
             adopt.plan(self.source, self.repo, 'topics/deck.org')
+        self.assertFalse(self.source.is_symlink())
+        original = self.source.read_bytes()
         (self.repo / 'unrelated.txt').write_text('Keep my staged work')
         git(self.repo, 'add', 'unrelated.txt')
-        with self.assertRaisesRegex(Error, 'Staged'):
-            publish(self.settings, confirmed=True)
-        self.assertFalse(self.source.is_symlink())
+        sha = publish(self.settings, confirmed=True)
+        self.assertTrue(self.source.is_symlink())
+        self.assertEqual(self.source.read_bytes(), original)
+        self.assertEqual(git(self.remote, 'rev-parse', 'main'), sha)
+        self.assertEqual(git(self.remote, 'ls-tree', 'main', '--', 'unrelated.txt'), '')
+        self.assertEqual(git(self.repo, 'show', ':unrelated.txt'), 'Keep my staged work')
         self.assertEqual(git(self.repo, 'diff', '--cached', '--name-only'), 'unrelated.txt')
 
     def test_unrelated_unstaged_and_untracked_work_survives_publication(self):
