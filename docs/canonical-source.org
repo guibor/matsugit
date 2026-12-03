@@ -47,8 +47,8 @@ matsugit publish /path/deck.md --target docs --build ci --move-source
 
 Subsequent publication from the canonical file uses it in place, without another
 bundle/copy. A unique configured target matching the real checkout takes priority
-over the host default; explicit =--target= still wins. Staged changes stop
-publication, while unrelated unstaged and untracked files remain untouched and
+over the host default; explicit =--target= still wins. Unrelated staged,
+unstaged and untracked files remain untouched and
 are never included in the scoped commit. If an upstream fast-forward would
 overwrite local work, Git stops the operation. If upstream changes the source
 during the pre-publication pull, the publisher stops for review instead of
@@ -80,9 +80,9 @@ matsugit sync /path/original-link.md --yes
 #+end_src
 
 Checking fetches but leaves working files untouched. Applying fast-forwards only.
-Unstaged edits and untracked files that do not overlap incoming paths are retained;
+Staged edits, unstaged edits and untracked files that do not overlap incoming paths are retained;
 they no longer block an unrelated update. Overlapping files are listed for manual
-Git reconciliation, and staged changes or divergent histories still block the pull.
+Git reconciliation, and divergent histories still block the pull.
 Ignored files are protected from overwrite too. No auto-stash, reset, automatic
 content merge, commit or push occurs.
 Unsaved editor drafts block the UI action. If you type while a pull is running,
@@ -120,7 +120,7 @@ the repository's private =.git/matsugit-recovery/= directory. A failed push keep
 the local commit; check again and review to retry. No force push, reset, stash,
 account login, hosting changes or CI configuration is performed.
 
-This is intentionally not a replacement for every Git operation. Staged work,
+This is intentionally not a replacement for every Git operation. Staged work on a selected path,
 committed divergent histories, unrelated unpublished commits, overlapping
 unselected files, binary attachment conflicts, source renames/deletions, sparse
 checkouts, custom file conversion, commit signing and commit hooks require normal

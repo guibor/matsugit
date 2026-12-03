@@ -291,15 +291,27 @@ class CanonicalTests(unittest.TestCase):
             git_sync.sync(source, confirmed=True)
         self.assertEqual((self.repo / 'new-path/local.txt').read_text(), 'Keep\n')
 
-    def test_staged_changes_are_retained_and_reported_separately(self):
+    def test_unrelated_staging_after_review_is_preserved_during_fast_forward(self):
         source = self.sync_fixture()
+        reviewed = git_sync.sync(source, check=True)
         (self.repo / 'unrelated.txt').write_text('Staged work\n')
         git(self.repo, 'add', 'unrelated.txt')
-        index = git(self.repo, 'write-tree')
-        self.assertEqual(git_sync.sync(source, check=True)['status'], 'staged-changes')
-        with self.assertRaisesRegex(Error, 'Staged changes'):
+        (self.repo / 'unrelated.txt').write_text('Different unstaged work\n')
+        self.assertEqual(git_sync.sync(source, check=True)['status'], 'updates-available')
+        self.assertEqual(git_sync.sync(source, expected=reviewed['fingerprint'], confirmed=True)['status'], 'updated')
+        self.assertEqual(git(self.repo, 'show', ':unrelated.txt'), 'Staged work')
+        self.assertEqual((self.repo / 'unrelated.txt').read_text(), 'Different unstaged work\n')
+
+    def test_incoming_over_staged_only_copy_requires_review(self):
+        source = self.sync_fixture('unrelated.txt')
+        path = self.repo / 'unrelated.txt'
+        path.write_text('Only the index has this version\n')
+        git(self.repo, 'add', 'unrelated.txt')
+        path.write_text('Original\n')
+        self.assertEqual(git_sync.sync(source, check=True)['status'], 'local-changes')
+        with self.assertRaisesRegex(Error, 'overlap incoming updates: unrelated.txt'):
             git_sync.sync(source, confirmed=True)
-        self.assertEqual(git(self.repo, 'write-tree'), index)
+        self.assertEqual(git(self.repo, 'show', ':unrelated.txt'), 'Only the index has this version')
 
     def test_dirty_but_up_to_date_is_not_a_reconciliation_failure(self):
         source = self.sync_fixture()

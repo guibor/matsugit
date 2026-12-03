@@ -238,8 +238,8 @@ remain drafts and leave a persistent receipt. Never claim a backup, merge or
 local save has pushed or published the document.
 
 The Git sync toolbar icon checks upstream and explicitly fast-forwards the checkout;
-no background pull is enabled. Non-overlapping unstaged/untracked changes are
-retained; overlapping paths, staged changes and divergence require Git review.
+no background pull is enabled. Unrelated staged, unstaged and untracked files
+stay as they are. Overlapping incoming paths and divergence require Git review.
 Check again remains available after resolving a block. Review publish opens a
 separate target/confirmation flow; checking or pulling never sends local edits.
 Unsaved drafts remain protected, and clean views

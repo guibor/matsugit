@@ -82,6 +82,31 @@ class ExchangeTests(unittest.TestCase):
         x.run(self.repo, 'add', 'other.txt'); x.run(self.repo, 'commit', '-m', 'Other')
         self.assertTrue(any('Unpublished' in s for s in x.plan(self.source)['blocked']))
 
+    def test_unrelated_work_before_and_after_review_is_not_sent_or_unstaged(self):
+        self.source.write_text(self.base + 'Ready to share\n')
+        other = self.repo/'other.txt'
+        other.write_text('Staged version\n')
+        x.run(self.repo, 'add', 'other.txt')
+        other.write_text('Unstaged version\n')
+        plan = x.plan(self.source)
+        # More changes arrive while the Share dialog is open.
+        scratch = self.repo/'other notes.md'
+        scratch.write_text('Staged addition\n')
+        x.run(self.repo, 'add', scratch.name)
+        cache = self.repo/'__pycache__'
+        cache.mkdir()
+        (cache/'local.pyc').write_bytes(b'not part of the deck')
+        before = x.run(self.repo, 'status', '--porcelain=v1', '-z', '--', other.name, scratch.name, cache.name)
+        index = x.run(self.repo, 'ls-files', '--stage', '-z', '--', other.name, scratch.name)
+        self.sync(self.source.read_text(), plan=plan)
+        self.assertEqual(x.line(self.remote, 'diff', '--name-only', 'main^', 'main'), 'deck.md')
+        self.assertEqual(x.run(self.remote, 'show', 'main:deck.md'), self.source.read_bytes())
+        self.assertEqual(x.run(self.repo, 'ls-files', '--stage', '-z', '--', other.name, scratch.name), index)
+        self.assertEqual(x.run(self.repo, 'status', '--porcelain=v1', '-z', '--', other.name, scratch.name, cache.name), before)
+        self.assertEqual(other.read_text(), 'Unstaged version\n')
+        self.assertEqual(scratch.read_text(), 'Staged addition\n')
+        self.assertEqual((cache/'local.pyc').read_bytes(), b'not part of the deck')
+
     def test_push_failure_retry_keeps_local_commit(self):
         self.source.write_text(self.base+'Edit\n'); plan = x.plan(self.source)
         real_run = x.run

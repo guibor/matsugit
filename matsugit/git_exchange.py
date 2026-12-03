@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from .core import Error
-from .git_sync import inspect, fingerprint
+from .git_sync import inspect, overlaps, review_fingerprint
 
 LIMIT = 2 * 1024 * 1024
 
@@ -111,7 +111,9 @@ def plan(source, assets=(), *, fetch=True):
     except Error: pass
     if data['ahead'] and data['behind']:
         blocked.append('Committed histories have diverged. Merge those commits in Git first; uncommitted document edits can be reconciled here.')
-    if data['staged_changes']: blocked.append('Staged work exists. Finish that commit separately before syncing.')
+    for name in data['staged_changes']:
+        if any(overlaps(name, path) for path in paths):
+            blocked.append(f'Staged work on a file being shared: {name}. Commit or unstage that file first; other files can stay staged.')
     if old and not upstream and data['behind']:
         blocked.append('The document was deleted or renamed upstream. Choose its new location in Git first.')
     for name in data['overlapping_changes']:
@@ -164,7 +166,7 @@ def plan(source, assets=(), *, fetch=True):
                 local=content.decode('utf-8'), incoming=source_text(repo, upstream),
                 blocked=blocked)
     data.pop('fingerprint', None)
-    data['fingerprint'] = fingerprint(data)
+    data['fingerprint'] = review_fingerprint(data)
     return data
 
 
@@ -247,14 +249,14 @@ def exchange(source, text, *, assets=(), expected, message, confirmed=False):
             # Recheck all input versions before touching the real index or HEAD.
             fresh = plan(source, assets, fetch=False)
             # A fetched SHA need not yet have updated the remote-tracking ref.
-            if any(fresh[k] != data[k] for k in ('head','branch','remote_sha256','push_sha256','files','staged_changes','local_changes')):
+            if fresh['blocked'] or any(fresh[k] != data[k] for k in ('head','branch','remote_sha256','push_sha256','files')):
                 raise Error('Checkout changed during preparation; no branch was advanced.')
             if revision != data['head']:
                 original_entries = {name:entry(repo, data['head'], name) for name in entries}
                 set_entries(repo, entries)
                 try:
-                    staged = set(filter(None, run(repo, 'diff', '--cached', '--name-only', '-z').decode('utf-8').split('\0')))
-                    if staged - set(entries): raise Error('Other files were staged concurrently; nothing was pushed.')
+                    # The outgoing commit was already built from the private index.
+                    # A fast-forward carries unrelated index entries forward unchanged.
                     run(repo, '-c', 'merge.autoStash=false', 'merge', '--ff-only', '--no-overwrite-ignore', revision)
                 except Exception:
                     if line(repo, 'rev-parse', 'HEAD') == data['head']:

@@ -25,6 +25,13 @@ def fingerprint(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
+def review_fingerprint(data):
+    # These describe the whole working tree for diagnostics, not the operation.
+    # Selected bytes, overlap checks, refs and destination still bind the review.
+    return fingerprint({k: v for k, v in data.items()
+                        if k not in ('dirty', 'local_changes', 'staged_changes', 'fingerprint')})
+
+
 def document_update(source):
     """Check just this tracked file, only against its configured publishing remote."""
     from .targets import settings
@@ -96,10 +103,11 @@ def inspect(source, fetch=True):
     ahead, behind = map(int, git(repo, 'rev-list', '--left-right', '--count', f'{head}...{upstream}').split())
     local, staged = changed_paths(repo)
     incoming = sorted(filter(None, git(repo, 'diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', head, upstream, '--').split('\0'))) if behind else []
-    blocked = [name for name in local if any(overlaps(name, other) for other in incoming)]
+    blocked = sorted(name for name in set(local) | set(staged)
+                     if any(overlaps(name, other) for other in incoming))
     dirty = bool(local or staged)
     status = ('diverged' if ahead and behind else 'ahead' if ahead else 'up-to-date' if not behind else
-              'staged-changes' if staged else 'local-changes' if blocked else 'updates-available')
+              'local-changes' if blocked else 'updates-available')
     data = dict(repo=str(repo), source=str(source), branch=branch, remote=remote,
                 remote_sha256=hashlib.sha256(url.encode()).hexdigest(), merge=merge, head=head, upstream=upstream,
                 ahead=ahead, behind=behind, dirty=dirty, status=status,
@@ -107,7 +115,7 @@ def inspect(source, fetch=True):
                 incoming_changes=incoming,
                 source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
                 changes=git(repo, 'diff', '--stat', head, upstream) if behind else '')
-    data['fingerprint'] = fingerprint(data)
+    data['fingerprint'] = review_fingerprint(data)
     return data
 
 
@@ -122,8 +130,6 @@ def sync(source, *, expected=None, confirmed=False, check=False):
         raise Error('Local and upstream histories diverged. Compare and merge in Git; no automatic merge was attempted')
     if not data['behind']:
         return data
-    if data['staged_changes']:
-        raise Error('Staged changes exist. Finish the staged commit in Git, then check again; nothing was stashed or overwritten')
     if data['overlapping_changes']:
         raise Error('Local changes overlap incoming updates: ' + ', '.join(data['overlapping_changes']) +
                     '. Compare/merge these files in Git, then check again; nothing was stashed or overwritten')
@@ -133,7 +139,8 @@ def sync(source, *, expected=None, confirmed=False, check=False):
     # Recheck after the network operation. Merge the reviewed SHA, not a moving ref.
     if (git(repo, 'rev-parse', 'HEAD') != data['head'] or
             git(repo, 'branch', '--show-current') != data['branch'] or
-            changed_paths(repo) != (data['local_changes'], data['staged_changes']) or
+            any(overlaps(path, incoming) for group in changed_paths(repo) for path in group
+                for incoming in data['incoming_changes']) or
             hashlib.sha256(Path(data['source']).read_bytes()).hexdigest() != data['source_sha256'] or
             hashlib.sha256(git(repo, 'remote', 'get-url', data['remote']).encode()).hexdigest() != data['remote_sha256']):
         raise Error('Checkout changed while checking updates; retry')

@@ -1,5 +1,10 @@
 #+title: matsugit product requirements
 
+* Share only the reviewed files (2026-12-03)
+Sending a document must not require finishing another document's commit.
+Unrelated staged, unstaged and untracked files may change while Share is open.
+Leave those versions intact and never include them in the outgoing commit.
+
 * Narrow inline editing (2026-12-02)
 At a 390 px chat width, returning from Story to Split must still leave at
 least 150 px for typing in the standard 760 px inline workspace. Keep the

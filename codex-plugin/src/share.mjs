@@ -13,7 +13,6 @@ const BUTTON = {'Not pushed': 'Share', 'Changes not pushed': 'Share changes', Pu
 const BLOCKED = [
   [/hooks|gpgsign|sparseCheckout|line-ending|file conversion/, 'This project has special rules for saving changes that matsugit will not bypass.'],
   [/diverged|Unpublished commits include other files|More than 100/, 'This copy of the project and the shared one have both moved on in ways that need someone who knows Git.'],
-  [/Staged work/, 'Another change is half-finished in this project folder.'],
   [/deleted or renamed upstream/, 'Someone moved or deleted this deck in the shared project.'],
   [/user\.(name|email)/, 'This computer has not been told your name and email for sharing yet.'],
 ];
@@ -275,7 +274,7 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
     progress.textContent = '';
     if (data.local !== text() || dirty()) throw Error('The deck changed while checking. Open Share again.');
     if (data.blocked.length) {
-      paint({title: 'This needs a hand', detail: plainBlocked(data.blocked).join('\n') + '\n\nNothing was sent. Someone who knows Git can sort this out; "More options" below has the detailed view.'});
+      paint({title: 'Could not share this version', detail: plainBlocked(data.blocked).join('\n') + '\n\nNothing was sent. Your files are unchanged.'});
       return;
     }
     const mine = data.local !== data.base, theirs = data.incoming !== data.base;

@@ -12,7 +12,7 @@ def selected(settings):
     return settings.get('move_source') or settings['source'].is_relative_to(settings['repo'])
 
 
-def preflight(settings, paths):
+def preflight(settings, paths, *, relocating=False):
     repo = settings['repo']
     if Path(git(repo, 'rev-parse', '--show-toplevel')).resolve() != repo:
         raise Error('Choose the target checkout root')
@@ -21,9 +21,10 @@ def preflight(settings, paths):
     gitdir = Path(git(repo, 'rev-parse', '--absolute-git-dir'))
     if any((gitdir / name).exists() for name in ('MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD','rebase-merge','rebase-apply','sequencer')):
         raise Error('Finish the in-progress Git operation before publishing')
-    if not paths and git(repo, 'diff', '--cached', '--name-only'):
-        raise Error('Staged changes exist; publish them separately first')
-    if paths and git(repo, '--literal-pathspecs', 'diff', '--cached', '--name-only', '--', *paths) and git(repo, '--literal-pathspecs', 'diff', '--name-only', '--', *paths):
+    staged = git(repo, '--literal-pathspecs', 'diff', '--cached', '--name-only', '--', *paths)
+    if staged and relocating:
+        raise Error('Staged changes at the new document destination: ' + staged)
+    if staged and git(repo, '--literal-pathspecs', 'diff', '--name-only', '--', *paths):
         raise Error('The document has both staged and unstaged edits. Review its staged version before publishing.')
     # Unstaged and untracked work can coexist with a scoped publication. Git
     # rejects a fast-forward that would overwrite it, and publish() stages and
@@ -85,7 +86,9 @@ def plan(settings):
                 if p.is_file():
                     files[str(destination.parent / p.relative_to(temp))] = adopt.digest(p)
     paths = [str(Path(path).relative_to(repo)) for path in files]
-    revision = preflight(settings, [] if relocation else paths)
+    if kind == 'native' and relocation:
+        paths.append(str((destination.parent / MANIFEST).relative_to(repo)))
+    revision = preflight(settings, paths, relocating=bool(relocation))
     host, _, base = identity(repo, settings['remote'])
     remote = git(repo, 'remote', 'get-url', settings['remote'])
     if settings.get('expected_remote') and remote != settings['expected_remote']:
@@ -150,7 +153,7 @@ def publish(settings, confirmed=False, deploy=False):
                 raise
     if any(adopt.digest(p) != digest for p, digest in updated['files'].items()):
         raise Error('Files changed before staging. Canonical files retained; review before publishing')
-    if preflight(settings, [] if updated['relocation'] else paths) != updated['revision']:
+    if preflight(settings, paths, relocating=bool(updated['relocation'])) != updated['revision']:
         raise Error('Git state changed; files retained, not committed')
     git(repo, '--literal-pathspecs', 'add', '--', *paths)
     staged = git(repo, '--literal-pathspecs', 'diff', '--cached', '--name-only', '--', *paths)

@@ -56,8 +56,12 @@ def fast_forward(repo, upstream, destination):
         return
     if git(repo, '--literal-pathspecs', 'diff', '--name-only', 'HEAD', upstream, '--', destination):
         raise Error(f'The remote changed {destination} since the target checkout was updated. Review that change before publishing; nothing replaced.')
-    if git(repo, 'diff', '--cached', '--name-only'):
-        raise Error(f'Target {repo} needs a fast-forward and has staged work. Finish the staged commit or reconcile the branch first.')
+    from .git_sync import git as sync_git, overlaps
+    staged = sync_git(repo, 'diff', '--cached', '--no-renames', '--name-only', '-z').split('\0')
+    incoming = sync_git(repo, 'diff', '--no-renames', '--name-only', '-z', 'HEAD', upstream).split('\0')
+    collisions = [p for p in staged if p and any(q and overlaps(p, q) for q in incoming)]
+    if collisions:
+        raise Error('Incoming updates overlap staged files: ' + ', '.join(collisions) + '. Nothing was stashed or overwritten.')
     git(repo, '-c', 'merge.autoStash=false', 'merge', '--ff-only', '--no-overwrite-ignore', upstream)
 
 

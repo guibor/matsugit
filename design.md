@@ -1,5 +1,10 @@
 # matsugit design
 
+Share prepares the commit in a temporary Git index. Its confirmation binds
+the reviewed files, refs and destination, not a list of unrelated edits.
+Fast-forwarding carries other staged entries forward. Still stop for staged
+work on a selected file, or when an incoming checkout would overwrite local work.
+
 In narrow split views, the source toolbar can wrap. Reduce the space between
 controls, not their hit targets, so an extra toolbar row does not crowd out
 the editor. The desktop layout and user-adjustable divider stay unchanged.

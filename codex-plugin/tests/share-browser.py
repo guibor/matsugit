@@ -73,6 +73,10 @@ try:
             assert frame.locator(hidden).is_hidden()
 
         # First share, starting from an unsaved edit: save, move into the project, send.
+        unrelated = Path(info['repo']) / 'another-project.md'
+        unrelated.write_text('Unrelated staged edit\n')
+        git(info['repo'], 'add', '--', unrelated.name)
+        unrelated.write_text('Later unstaged edit\n')
         edit('Evidence.', 'Evidence, first version.')
         frame.locator('#share').click()
         settled('Not shared yet')
@@ -141,6 +145,9 @@ try:
         frame.locator('#share-go').click()
         settled('Sent')
         assert 'second version' in git(root / 'remotes/team/docs.git', 'show', 'main:matsugit-site/deck/source.md')
+        assert git(root / 'remotes/team/docs.git', 'diff', '--name-only', 'main^', 'main').strip() == 'matsugit-site/deck/source.md'
+        assert git(info['repo'], 'show', ':'+unrelated.name) == 'Unrelated staged edit\n'
+        assert unrelated.read_text() == 'Later unstaged edit\n'
         assert title() == 'Sent, but the site was not asked to update'
         frame.locator('#share-close').click()
 
