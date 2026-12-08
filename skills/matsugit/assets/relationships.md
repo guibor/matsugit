@@ -19,9 +19,8 @@ slide-title-page: false
 Teams can measure waiting time and resolve missing ownership before expanding.
 ::::
 
-::: takeaway
-Make the mechanism explicit before claiming that the outcome will follow.
-:::
+> [!TAKEAWAY]
+> Make the mechanism explicit before claiming that the outcome will follow.
 
 ## Each insight leads to a specific action
 ### Aligned rows make the reasoning easy to inspect
@@ -34,9 +33,8 @@ Make the mechanism explicit before claiming that the outcome will follow.
 | Faster delivery can conceal rework. | Pair the speed target with a quality gate. |
 :::
 
-::: takeaway
-Every action should answer an observed problem.
-:::
+> [!TAKEAWAY]
+> Every action should answer an observed problem.
 
 ## Two measurements determine the decision
 ### Callouts point to named evidence and follow it when the layout changes
@@ -63,9 +61,8 @@ The quality measure did not deteriorate.
 Illustrative values only, not measured results.
 :::
 
-::: takeaway
-Read speed and quality together, not as separate claims of success.
-:::
+> [!TAKEAWAY]
+> Read speed and quality together, not as separate claims of success.
 
 ## The same syntax can annotate an exhibit
 ### A named chart is a whole-exhibit target; data-point labels belong in Vega-Lite
@@ -89,6 +86,5 @@ The cohorts differ in size. Compare rates rather than raw totals.
 Synthetic example. Altair/Vega-Lite prepares the chart.
 :::
 
-::: takeaway
-Annotation explains the evidence; it does not substitute for analysis.
-:::
+> [!TAKEAWAY]
+> Annotation explains the evidence; it does not substitute for analysis.

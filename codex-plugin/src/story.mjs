@@ -1,4 +1,5 @@
-import {createElement, GripVertical, ArrowUp, ArrowDown, ArrowRightLeft, ChevronLeft, ChevronRight, ChevronDown, Code, Plus, FolderPlus, X, Sparkles, RectangleHorizontal, LayoutGrid, Eye} from 'lucide';
+import {createElement, GripVertical, ArrowUp, ArrowDown, ArrowRightLeft, ChevronLeft, ChevronRight, ChevronDown, Code, Plus, FolderPlus, X, Sparkles, RectangleHorizontal, LayoutGrid, Eye, EyeOff} from 'lucide';
+import {headingClass} from './section-actions.mjs';
 import {undo, redo, isolateHistory} from '@codemirror/commands';
 import {Transaction} from '@codemirror/state';
 import {storyModel, titleRange, moveStory, adjacentMove, insertStory, insertClaim} from './story-model.mjs';
@@ -339,11 +340,19 @@ export function storyView({editor, state, enabled, notice, sourceView, changed, 
         for (const takeaway of node.takeaways) field(takeaway);
       }
       const actions = document.createElement('div'); actions.className = 'story-actions';
+      const visibility = node.kind === 'slide' && !org() ? headingClass(source,node,'skip-slide') : null;
+      if (visibility) {
+        const label = visibility.active ? 'Show in presentation' : 'Hide from presentation';
+        const toggle = button(visibility.active ? Eye : EyeOff,label,() =>
+          apply({changes:visibility.change,anchor:node.from}, visibility.active ? 'Slide shown in presentation.' : 'Slide hidden from presentation. Kept in the document.'));
+        toggle.disabled = !enabled(); actions.append(toggle);
+        if (visibility.active) { const badge=document.createElement('small'); badge.textContent='Hidden from presentation'; body.append(badge); }
+      }
       if (node.kind === 'slide' && previewSlide) {
         const peek = button(Eye, 'Preview slide', () => {
           finishEdit(); previewSlide(storyModel(text(),org()).slides.find(slide => slide.from === node.from) || node);
         });
-        peek.disabled = !enabled(); actions.append(peek);
+        peek.disabled = !enabled() || !!visibility?.active; actions.append(peek);
       }
       if (node.kind === 'slide' && askAgent) {
         const ai = button(Sparkles, 'Edit slide with AI', () => {

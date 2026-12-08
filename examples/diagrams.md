@@ -18,9 +18,8 @@ evidence -> insight: reveals
 insight -> decision: informs
 ```
 
-::: takeaway
-Describe the relationship, not the coordinates.
-:::
+> [!TAKEAWAY]
+> Describe the relationship, not the coordinates.
 
 ## Keep the system boundaries visible
 ### Containers explain who owns each part of the process

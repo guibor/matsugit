@@ -32,6 +32,19 @@ def document(blocks, layout='structured', dividers=False, empty=False):
 
 
 class LayoutTests(unittest.TestCase):
+    def test_hidden_slide_excludes_continuations_but_not_reading_content(self):
+        hidden = heading(2,'Details')
+        hidden['c'][1][1].append('skip-slide')
+        blocks = [hidden, para('Internal proof'), {'t':'HorizontalRule'},
+                  heading(3,'Continuation'), para('More proof'),
+                  heading(1,'Next section'), heading(2,'Visible'), para('Public point')]
+        for mode in ('default','structured','title-claim'):
+            ast = document(deepcopy(blocks),layout=mode)
+            output = str(slides(ast)['blocks'])
+            self.assertNotIn('proof',output)
+            self.assertIn('Public point',output)
+            self.assertEqual(ast['blocks'],blocks)
+
     def test_aspect_and_title_page_are_safe_opt_in_display_settings(self):
         value=metadata({'slide-aspect-ratio':{'t':'MetaString','c':'4:3'},
                         'slide-title-page':{'t':'MetaBool','c':False}})

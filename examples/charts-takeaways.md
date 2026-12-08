@@ -21,9 +21,8 @@ slide-title-page: false
 Demonstration data only. Not an observed result.
 :::
 
-::: takeaway
-Expand only if the time saving persists without higher rework.
-:::
+> [!TAKEAWAY]
+> Expand only if the time saving persists without higher rework.
 
 ## Separate adoption from volume
 ### A higher share is not proof of a larger market
@@ -50,9 +49,8 @@ Expand only if the time saving persists without higher rework.
 Synthetic cohorts; same denominator. Prepared for each column, not shrunk from a full chart.
 :::
 
-::: takeaway
-Adoption improved; total cohort size did not change.
-:::
+> [!TAKEAWAY]
+> Adoption improved; total cohort size did not change.
 
 ## Keep analytical geometry in Vega-Lite
 ### Temporal spacing and reference lines use the library, not custom drawing
@@ -80,9 +78,8 @@ Adoption improved; total cohort size did not change.
 Synthetic data. Dashed line: illustrative decision gate.
 :::
 
-::: takeaway
-Reaching the gate once is not enough: confirm it in the next cohort.
-:::
+> [!TAKEAWAY]
+> Reaching the gate once is not enough: confirm it in the next cohort.
 
 ## Turn evidence into a decision
 ### Keep the conclusion separate from attribution and supporting detail
@@ -103,6 +100,5 @@ Approve a bounded follow-up. Retain the current rollout gate.
 All values on this slide are synthetic examples.
 :::
 
-::: takeaway
-Fund the next test, not a full rollout.
-:::
+> [!TAKEAWAY]
+> Fund the next test, not a full rollout.

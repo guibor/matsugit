@@ -43,6 +43,23 @@ try:
         frame.locator('#compact-markup').dispatch_event('click')
         assert frame.locator('.ff-block-label').count() >= 3
         assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == original
+        # A newcomer can edit the actual slide properties without opening Raw.
+        frame.locator('[data-editor="visual"]').click()
+        frame.evaluate("""() => { const e=matsugitWorkspace.editor;
+          e.dispatch({selection:{anchor:e.state.doc.toString().indexOf('Keep the thinking')+2}});e.focus(); }""")
+        frame.get_by_role('button',name='Slide and section actions',exact=True).click()
+        frame.locator('[data-action="hide-slide"]').click()
+        assert '{.skip-slide}' in frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')
+        frame.locator('#insert').click()
+        frame.locator('[data-action="show-slide"]').click()
+        assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == original
+        frame.locator('#insert').click()
+        frame.locator('[data-action="fold-section"]').click()
+        assert '{.collapsible}' in frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')
+        frame.locator('#insert').click()
+        frame.locator('[data-action="unfold-section"]').click()
+        assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == original
+        assert source.read_text() == original
         frame.locator('select[aria-label="Column proportions"]').select_option('1:2')
         assert ':::: columns 1:2' in frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')
         frame.locator('#undo').click()

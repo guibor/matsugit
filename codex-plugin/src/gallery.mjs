@@ -4,8 +4,10 @@ import {EditorView} from '@codemirror/view';
 import {snippet} from '@codemirror/autocomplete';
 import {createElement, X} from 'lucide';
 import {storyModel} from './story-model.mjs';
+import {sectionActions} from './section-actions.mjs';
+import {layoutControl} from './layout-edit.mjs';
 import {destinations, sectionReference} from './section-reference.mjs';
-import {placeInsertion, wrapElement, snippetTemplate} from './insertions.mjs';
+import {placeInsertion, wrapElement, snippetTemplate, collapseSelection} from './insertions.mjs';
 
 const $ = id => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
@@ -86,8 +88,10 @@ export function gallery({editor, recipes, isOrg, enabled, reveal, notice, format
     const org = isOrg(), selection = editor.state.selection.main;
     let change;
     try {
-      const wrap = name === 'chart-block' ? 'chart-barh' : name === 'takeaway' ? 'takeaway' : null;
-      if (wrap && !selection.empty && (wrap === 'takeaway' || tableSelected()))
+      const wrap = name === 'chart-block' ? 'chart-barh' : recipe.group === 'part' && name.startsWith('chart-') ? name : name === 'takeaway' ? 'takeaway' : null;
+      if (name === 'collapsible' && !org && !selection.empty)
+        change=collapseSelection(editor.state.doc.toString(),selection.from,selection.to);
+      else if (wrap && !selection.empty && (wrap === 'takeaway' || tableSelected()))
         change = {from: selection.from, to: selection.to, insert: wrapElement(wrap, editor.state.sliceDoc(selection.from, selection.to), org), placeholders: false};
       else change = placeInsertion(editor.state.doc.toString(), selection.head, name, recipe, org);
     } catch (error) { status.textContent = error.message; return; }
@@ -110,7 +114,8 @@ export function gallery({editor, recipes, isOrg, enabled, reveal, notice, format
     const terms = search.value.toLowerCase().split(/\s+/).filter(Boolean), where = target();
     groups.replaceChildren();
     const scope = $('gallery-scope').value, reference = $('reference-picker');
-    reference.hidden = scope === 'slide' || isOrg() || !terms.every(term => 'numbered reference link heading section appendix details footnote'.includes(term));
+    $('gallery-title').textContent = scope === 'actions' ? 'Slide and section actions' : 'Insert';
+    reference.hidden = scope === 'actions' || scope === 'slide' || isOrg() || !terms.every(term => 'numbered reference link heading section appendix details footnote'.includes(term));
     const picker = $('reference-target');
     $('reference-label').textContent = trigger?.label ? 'Link selected text to' : 'Numbered section reference';
     picker.replaceChildren(new Option('Choose a section...', ''));
@@ -134,6 +139,26 @@ export function gallery({editor, recipes, isOrg, enabled, reveal, notice, format
       } catch (error) { status.textContent = error.message; }
     };
     let shown = 0;
+    if (!trigger && !isOrg()) {
+      const section = document.createElement('section'), title = document.createElement('h3');
+      title.textContent = 'Current slide or section'; section.append(title);
+      const grid = document.createElement('div'); grid.className = 'gallery-grid';
+      for (const a of sectionActions(snapshot.toString(),editor.state.selection.main.head)) {
+        if (!terms.every(term => (a.title+' '+a.name+' '+a.detail).toLowerCase().includes(term))) continue;
+        const card = document.createElement('button'), label = document.createElement('strong'), detail = document.createElement('small');
+        card.type='button'; card.className='gallery-card'; card.dataset.action=a.name;
+        label.textContent=a.title; detail.textContent=a.detail;
+        const copy=document.createElement('span'); copy.append(label,detail); card.append(copy);
+        card.onclick=()=>{
+          if (!enabled() || snapshot !== editor.state.doc) { paint(); return; }
+          dialog.close(); reveal();
+          editor.dispatch({changes:a.change, annotations:layoutControl.of(true),userEvent:'input'});
+          editor.focus();
+        };
+        grid.append(card); shown++;
+      }
+      if (grid.childElementCount) { section.append(grid); groups.append(section); }
+    }
     const direct = ([name,r]) => terms.every(term => `${r.title} ${r.when} ${name}`.toLowerCase().includes(term));
     const hasDirect = entries.some(entry => (scope === 'all' || entry[1].group === scope) && direct(entry));
     const known = new Set(families.flatMap(([, names]) => names));

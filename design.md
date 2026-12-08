@@ -1,5 +1,10 @@
 # matsugit design
 
+The insert picker and slash menu share the authoring catalogue. Contextual
+section actions edit heading attributes in place. The slide projection excludes
+a marked H2 and its continuations; Story and the reading document retain them.
+An explicit takeaway callout and a legacy takeaway div are the same element.
+
 Share prepares the commit in a temporary Git index. Its confirmation binds
 the reviewed files, refs and destination, not a list of unrelated edits.
 Fast-forwarding carries other staged entries forward. Still stop for staged

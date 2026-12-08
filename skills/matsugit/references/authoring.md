@@ -2,6 +2,22 @@
 
 ## Collapsible reading content
 
+In Formatted, click a heading and open its three-dot menu. **Make section
+collapsible** applies to that section and its subsections in the reading HTML.
+**Make all sections collapsible** changes the document default, not its title.
+The same actions are available from Insert and by typing `/fold-section` or
+`/fold-document` on an empty line.
+
+**Hide from presentation** skips the current slide and its continuations
+in slide output. The reading document, Markdown and Story keep the content.
+Use **Show in presentation** to reverse it. In Story use the eye control;
+in either editor use the picker or `/hide-slide` and `/show-slide`.
+The Markdown marker is `## Title {.skip-slide}`.
+
+Use Insert > Takeaway or `/takeaway` for a conclusion. Both insert
+`> [!TAKEAWAY]`, followed by the conclusion on a quoted line. A plain
+blockquote is still a quotation. Older `::: takeaway` blocks still work.
+
 Document HTML is not collapsible by default. Mark only the sections you want:
 
 ```markdown

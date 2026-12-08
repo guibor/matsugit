@@ -12,15 +12,17 @@ class EditorTemplatesTest(unittest.TestCase):
         cls.entries = editor_templates()
 
     def test_shared_templates_and_element_catalogue(self):
-        self.assertEqual(len(self.entries), len(TEMPLATES) + len(ELEMENTS))
+        self.assertEqual(len(self.entries), len(TEMPLATES) + len(ELEMENTS) - len(HIDDEN))
         for name, md in TEMPLATES.items():
+            if name in HIDDEN:
+                continue
             entry = self.entries[{'section': 'section-deck', 'chart': 'chart-slide'}.get(name, name)]
             self.assertEqual(entry['markdown'], md)
             self.assertEqual(entry['kind'], 'Slide')
             self.assertIn('** ', entry['org'])
 
     def test_every_recipe_has_a_plain_name_or_is_deliberately_hidden(self):
-        self.assertEqual(set(self.entries), set(CATALOG) | HIDDEN)
+        self.assertEqual(set(self.entries), set(CATALOG))
         self.assertFalse(set(CATALOG) & HIDDEN)
         titles = [entry['title'] for entry in self.entries.values() if 'title' in entry]
         self.assertEqual(len(titles), len(set(titles)))

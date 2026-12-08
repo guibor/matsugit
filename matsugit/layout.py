@@ -248,8 +248,21 @@ def content(section, layout, include_empty):
     return out
 
 
+def presentation_blocks(blocks):
+    """A hidden H2 owns its body and continuations, up to the next H1 or H2."""
+    hidden = False
+    visible = []
+    for block in blocks:
+        if block['t'] == 'Header' and block['c'][0] <= 2:
+            hidden = block['c'][0] == 2 and 'skip-slide' in block['c'][1][1]
+        if not hidden:
+            visible.append(block)
+    return visible
+
+
 def slides(ast):
     result = deepcopy(ast)
+    result['blocks'] = presentation_blocks(result['blocks'])
     meta = result['meta']
     layout = plain(meta.get('slide-layout')) or 'default'
     if layout == 'default' and not any(key in meta for key in ('slide-section-dividers', 'slide-empty-slides')):

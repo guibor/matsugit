@@ -100,9 +100,8 @@ Synthetic planning values, October 2026.
 Expand only when both conditions are met in the agreed sample.
 ::::
 
-::: takeaway
-A speed-only improvement is insufficient.
-:::
+> [!TAKEAWAY]
+> A speed-only improvement is insufficient.
 
 ## Compare two ways to learn
 ### Keep the evaluation criteria consistent
@@ -117,9 +116,8 @@ A speed-only improvement is insufficient.
 - Less reversible implementation.
 ::::
 
-::: takeaway
-Prefer the smallest change that can test the hypothesis.
-:::
+> [!TAKEAWAY]
+> Prefer the smallest change that can test the hypothesis.
 
 ## Make the operating logic explicit
 ### Evidence should determine the next action
@@ -171,9 +169,8 @@ Keep the illustrative budget cap.
 The sponsor reviews the week-seven gate.
 ::::
 
-::: takeaway
-Authorize learning now; decide on scale after measurement.
-:::
+> [!TAKEAWAY]
+> Authorize learning now; decide on scale after measurement.
 
 ::: notes
 These are synthetic examples. Replace assumptions with approved evidence.

@@ -21,9 +21,8 @@ The baseline is observational. The expected improvement is a hypothesis, not a m
 Expand only after cycle time improves without higher rework or customer complaints.
 ::::
 
-::: takeaway
-The decision is a controlled test, not a full operating-model change.
-:::
+> [!TAKEAWAY]
+> The decision is a controlled test, not a full operating-model change.
 
 ::: notes
 Audience: operating committee. Decision: approve a capped pilot. All organisations, observations and financial assumptions in this deck are fictional. This is an original consulting-style demonstration, not a BCG presentation.
@@ -82,9 +81,8 @@ Synthetic assumptions, set before the pilot. Outcomes are not yet measured.
 - Could encode today's avoidable variation.
 ::::
 
-::: takeaway
-Automate a proven process, not an unresolved one.
-:::
+> [!TAKEAWAY]
+> Automate a proven process, not an unresolved one.
 
 ## A single owner makes handoffs explicit
 
@@ -169,9 +167,8 @@ Review results, uncertainty and full recurring cost.
 Spend $60k to buy evidence before buying scale.
 :::
 
-::: takeaway
-Sponsor: COO. Decision: authorise the pilot and the week-seven review.
-:::
+> [!TAKEAWAY]
+> Sponsor: COO. Decision: authorise the pilot and the week-seven review.
 
 ::: notes
 If the committee rejects the investment, preserve the baseline and document which assumption needs stronger evidence. Do not quietly substitute a rollout for the approved pilot.

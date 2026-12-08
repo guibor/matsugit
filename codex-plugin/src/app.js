@@ -25,6 +25,7 @@ import {createElement, SlidersHorizontal, Ellipsis, FileText, FolderOpen, Save, 
 import {previewHtml, patchedHtml} from './preview.js';
 import {slidePeek} from './slide-peek.mjs';
 import {structure, headingTargets} from './structure.mjs';
+import {presentationHeadings} from './section-actions.mjs';
 import {columnCaret} from './column-targets.mjs';
 import {authoringExtensions, recipeCatalogue, compactMarkup, slideSeparators} from './authoring.mjs';
 import {installRoleHelp} from './role-help.mjs';
@@ -269,7 +270,11 @@ storyAgent({call, read:resourceRead, notice, sender:()=>slideAgentSender(app,ext
       !state.incomingReady && !tables.pending() && !state.delivering && state.writable}),
   apply:changes=>editor.dispatch({changes,annotations:isolateHistory.of('full')})});
 story=storyView({editor,state,notice,changed:scheduleRecovery,
-  previewSlide:node=>peek.open(node), browseSlides:at=>{
+  previewSlide:node=>{
+    sourceOutline();
+    const target=outline.presentation.find(h=>h.from===node.from);
+    if (target) peek.open(target);
+  }, browseSlides:at=>{
     editor.dispatch({selection:{anchor:at}}); layouts.open(null,'slide');
   },
   askAgent:node=>agentSlide.open(node),
@@ -309,6 +314,7 @@ check = checkPanel({editor, isOrg, enabled: editing, format: () => state.format,
   askAgent: (slide, suggestion) => agentSlide.open(slide, suggestion)});
 const layouts = gallery({editor, recipes: recipeCatalogue, isOrg, enabled: editing, notice, format:()=>state.format,
   reveal: () => { if (state.layout === 'story' || state.layout === 'render') changeLayout('split'); }});
+editor.dom.addEventListener('matsugit-section-menu',()=>layouts.open(null,'actions'));
 $('notice-check').onclick = () => check.open();
 $('notice-download').onclick = () => download();
 $('notice-recreate').onclick = async () => {
@@ -475,10 +481,12 @@ function replaceText(value, {baseline = false} = {}) {
 }
 function sourceOutline() {
   if (outlineRevision !== state.revision) {
-    outline = structure(text(), state.name.toLowerCase().endsWith('.org'));
+    const source = text(), org = state.name.toLowerCase().endsWith('.org');
+    outline = structure(source,org);
+    outline.presentation = org ? outline.headings : presentationHeadings(source,outline);
     outlineRevision = state.revision;
   }
-  return outline.headings;
+  return state.format === 'slides' ? outline.presentation : outline.headings;
 }
 function followSource(explicit = false) {
   if ((!explicit && (!$('sync').checked || origin !== 'source')) || !state.rendered) return;
@@ -627,7 +635,7 @@ window.addEventListener('message', event => {
   if (column && !presentation && state.format==='slides' && !isOrg() && editing() &&
       previewCurrent() && column.base===displayedBase) {
     sourceOutline();
-    const at=columnCaret(editor.state.doc,outline,column);
+    const at=columnCaret(editor.state.doc,{...outline,headings:outline.presentation},column);
     if (at!==null) showSource(at);
     return;
   }

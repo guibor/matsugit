@@ -1,5 +1,11 @@
 #+title: matsugit product requirements
 
+* Discoverable authoring (2026-12-08)
+An author using Formatted should not need to switch to Markdown to insert an
+element, hide a slide, or choose which sections of the reading document fold.
+The same commands must change the same draft from the picker or slash menu.
+Hiding a slide is not deletion or a privacy control.
+
 * Share only the reviewed files (2026-12-03)
 Sending a document must not require finishing another document's commit.
 Unrelated staged, unstaged and untracked files may change while Share is open.

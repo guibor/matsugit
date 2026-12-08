@@ -3,6 +3,20 @@ import {structure} from './structure.mjs';
 import {storyModel, titleRange, insertClaim} from './story-model.mjs';
 export const chartTypes = ['barh', 'bar', 'line', 'stacked', 'stacked100'];
 
+export function collapseSelection(source, start, end) {
+  const from=source.lastIndexOf('\n', Math.max(0,start-1))+1;
+  const after=source.indexOf('\n',end-1), to=after<0?source.length:after;
+  const parsed=structure(source), ranges=[...parsed.literals,...parsed.blocks,...parsed.unfinished];
+  if (parsed.headings.some(h=>h.level===1 && from<=h.from && h.from<=to) ||
+      ranges.some(b=>{
+        if (b.to<=from || to<=b.from) return false;
+        if (parsed.literals.includes(b)) return true;
+        return !(from<=b.from && b.to<=to) && !(b.startEnd<from && to<b.endFrom);
+      })) throw Error('Select complete paragraphs, a table, or a complete layout block. Nothing changed.');
+  const nl=source.includes('\r\n')?'\r\n':'\n';
+  return {from,to,insert:['::: {.collapsible title="Details"}','',source.slice(from,to),'',':::'].join(nl),placeholders:false};
+}
+
 export function wrapElement(name, selected, org = false) {
   if (name === 'takeaway' || name === 'takeaway-callout') {
     const body = selected || 'Key takeaway.';

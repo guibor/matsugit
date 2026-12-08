@@ -210,9 +210,8 @@ The material uncertainty.
 Evidence required before expansion.
 ::::
 
-::: takeaway
-State the decision, owner and deadline.
-:::
+> [!TAKEAWAY]
+> State the decision, owner and deadline.
 ''',
     'assertion': '''## The next question
 
@@ -246,9 +245,8 @@ Illustrative values. Replace with sourced evidence.
 
 ## Resolve the question
 
-::: takeaway
-The implication that follows from this cluster.
-:::
+> [!TAKEAWAY]
+> The implication that follows from this cluster.
 ''',
 }
 
@@ -320,7 +318,7 @@ CATALOG = {
     'agent-comment': ('part', 'Note for the AI', 'A review request that never appears on slides.', 'comment'),
     'canvas': ('part', 'Interactive HTML', 'Embed a trusted local HTML file. Advanced.', 'canvas'),
 }
-# Aliases and duplicates stay available by typing "/", but not in the picker.
+# Legacy CLI aliases still render; the editor teaches one form.
 HIDDEN = {'quote', 'takeaway-block'}
 
 
@@ -332,6 +330,8 @@ def editor_templates():
     entries = {}
     for kind, group in [('Slide', TEMPLATES), ('Element', ELEMENTS)]:
         for name, text in group.items():
+            if name in HIDDEN:
+                continue
             key = ({'section': 'section-deck', 'chart': 'chart-slide'}.get(name, name)
                    if kind == 'Slide' else name)
             # The shared converter intentionally removes hidden agent comments.

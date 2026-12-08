@@ -14,7 +14,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 from .core import Error, install_theme, normalize, render, run, read_json, prepare_diagrams
-from .layout import slides
+from .layout import presentation_blocks, slides
 from .charts import prepare as charts, style
 from .components import prepare as components
 from .targets import settings as global_settings
@@ -282,6 +282,7 @@ def export_file(settings, kind, output=None, *, sync_folder=False, reference=Non
             theme = install_theme(settings, rendered)
             ast = normalize(settings, rendered, source_text=source_text, editable_source=False, native_tables=True)
             from .canvas import contains
+            ast['blocks'] = presentation_blocks(ast['blocks'])
             if contains(ast):
                 raise Error('HTML canvases cannot be embedded in editable PowerPoint. Use HTML/ZIP/PDF, or replace the canvas with an image first')
             palette = read_json(rendered / 'theme' / theme['charts']) if theme.get('charts') else {}

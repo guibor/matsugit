@@ -3,7 +3,7 @@ import {Decoration, EditorView, ViewPlugin, WidgetType, keymap, showTooltip} fro
 import {editableHeading, formatProse, headingText} from './prose-edit.mjs';
 import {syntaxTree} from '@codemirror/language';
 import {parser, GFM} from '@lezer/markdown';
-import {createElement, Bold, Italic, Link, Pencil} from 'lucide';
+import {createElement, Bold, Italic, Link, Pencil, Ellipsis} from 'lucide';
 import {structure} from './structure.mjs';
 import {columnGroups} from './column-targets.mjs';
 import {layoutControl, layoutEditAllowed} from './layout-edit.mjs';
@@ -149,6 +149,21 @@ class RenameHeading extends WidgetType {
   }
 }
 
+class SectionMenu extends WidgetType {
+  toDOM(view) {
+    const button=document.createElement('button');
+    button.type='button'; button.className='ff-rename-heading';
+    button.title='Slide and section actions'; button.setAttribute('aria-label',button.title);
+    button.append(createElement(Ellipsis));
+    button.onmousedown=e=>e.preventDefault();
+    button.onclick=()=>{
+      view.dispatch({selection:{anchor:view.state.doc.lineAt(view.posAtDOM(button)).from}});
+      view.dom.dispatchEvent(new CustomEvent('matsugit-section-menu',{bubbles:true}));
+    };
+    return button;
+  }
+}
+
 class ExportBoundary extends WidgetType {
   toDOM() {
     const el = document.createElement('div');
@@ -241,6 +256,7 @@ export function visualExtensions(actions) {
           decorations.push(Decoration.replace({}).range(line.from,title.from));
           if (title.to < line.to) decorations.push(Decoration.replace({}).range(title.to,line.to));
           if (active(node)) decorations.push(Decoration.widget({widget:new RenameHeading(),side:1}).range(line.to));
+          if (active(node)) decorations.push(Decoration.widget({widget:new SectionMenu(),side:2}).range(line.to));
         }
       }
       const mark={StrongEmphasis:'ff-visual-strong',Emphasis:'ff-visual-em',InlineCode:'ff-visual-code',Strikethrough:'ff-visual-strike',Link:'ff-visual-link'}[node.name];

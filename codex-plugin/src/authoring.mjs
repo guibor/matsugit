@@ -5,9 +5,13 @@ import {autocompletion, startCompletion, snippet} from '@codemirror/autocomplete
 import {structure, slideBoundaries} from './structure.mjs';
 import {roleDescription} from './role-help.mjs';
 import {layoutControl} from './layout-edit.mjs';
+import {sectionActions} from './section-actions.mjs';
 import {chartTypes, wrapElement, snippetTemplate, ratioLine} from './insertions.mjs';
 
-const recipes = __MATSUGIT_TEMPLATES__;
+const chartNames = {barh:'Horizontal bar',bar:'Vertical bar',line:'Line',stacked:'Stacked bar',stacked100:'100% stacked bar'};
+const recipes = {...__MATSUGIT_TEMPLATES__, ...Object.fromEntries(chartTypes.map((type, index) => ['chart-' + type,
+  {title:chartNames[type] + ' chart',group:'part',when:'From a table',sketch:'chart',rank:100+index,
+    markdown:wrapElement('chart-'+type,'',false),org:wrapElement('chart-'+type,'',true)}]))};
 export const compactMarkup = StateEffect.define();
 export const slideSeparators = StateEffect.define();
 const separatorState = StateField.define({create: () => false,
@@ -124,8 +128,7 @@ export function authoringExtensions({isOrg, enabled, onError = () => {}, referen
           || outline.blocks.some(block => block.role === 'agent-comment' && context.pos > block.from && context.pos < block.to)) return null;
       return {from: slash ? line.from + prefix.indexOf('/') : context.pos,
         validFor: /^\/[-\w]*$/,
-        options: [...Object.entries(recipes), ...chartTypes.map(type => ['chart-' + type,
-          {kind:'Chart: selected table or new table',markdown:wrapElement('chart-' + type,'',false),org:wrapElement('chart-' + type,'',true)}])].map(([name, recipe]) => ({
+        options: Object.entries(recipes).map(([name, recipe]) => ({
           label: '/' + name, detail: recipe.title || recipe.kind, type: 'keyword',
           // Everyday layouts first; aliases and chart variants after them.
           boost: recipe.rank === undefined ? -50 : 40 - recipe.rank,
@@ -146,7 +149,16 @@ export function authoringExtensions({isOrg, enabled, onError = () => {}, referen
             snippet(snippetTemplate(value, !wrapping))(view, _completion, from, to);
             view.focus();
           },
-        })).concat(!isOrg() && reference && slash ? [{label:'/reference',detail:'Numbered section reference',
+        })).concat(isOrg() ? [] : sectionActions(context.state.doc.toString(),context.pos,outline).map(action => ({
+          label:'/'+action.name,detail:action.title,type:'keyword',
+          apply(view,_item,from,to) {
+            const current = sectionActions(view.state.doc.toString(),from).find(a=>a.name===action.name);
+            if (!enabled() || !current) return;
+            view.dispatch({changes:[current.change,...(from===to?[]:[{from,to,insert:''}])].sort((a,b)=>a.from-b.from),
+              annotations:layoutControl.of(true),userEvent:'input'});
+            view.focus();
+          },
+        })), !isOrg() && reference && slash ? [{label:'/reference',detail:'Numbered section reference',
           type:'keyword',apply:(_view,_item,from,to)=>reference(from,to)}] : [])};
     }], maxRenderedOptions: 30, aboveCursor: true}),
   ];
