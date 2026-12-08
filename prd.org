@@ -1,5 +1,9 @@
 #+title: matsugit product requirements
 
+* Readable slide comparisons (2026-12-08)
+Comparison columns should remain readable on continuation slides without
+widening the label column or changing the source or the reading document.
+
 * Discoverable authoring (2026-12-08)
 Authors can invoke slash commands directly on a Markdown heading. A command
 must not become part of the heading or remove its stable link target.

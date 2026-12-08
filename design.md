@@ -1,5 +1,9 @@
 # matsugit design
 
+Slide data tables fill their region. Unspecified columns share the width;
+author-specified proportions still come from the table's colgroup. The
+reading document uses its own table layout.
+
 The insert picker and slash menu share the authoring catalogue. Contextual
 commands on a heading resolve against the draft without the command token;
 element insertion follows the picker's placement rules rather than splitting the heading.

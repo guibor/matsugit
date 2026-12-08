@@ -591,8 +591,10 @@ def render(settings, output, edit_url=None, *, source_text=None,
             # Pandoc generates its cover from title metadata; keep the reading title intact.
             slide_render_ast = dict(slide_ast, meta={k:v for k,v in slide_ast['meta'].items()
                                                     if k not in ('title', 'subtitle')})
+        # With unwrapped lines the Markdown writer sizes table separators to
+        # the longest cells, losing the original column proportions on re-read.
         slide_source = run([*pandoc, "-f", "json", "-t", "markdown",
-                            "--standalone", "--wrap=none"], text=json.dumps(math_html(slide_render_ast)))
+                            "--standalone", "--wrap=auto", "--columns=120"], text=json.dumps(math_html(slide_render_ast)))
         (output / "slides.qmd").write_text(diagram_fences(slide_source, render=True), encoding="utf-8")
         inputs.append('slides.qmd')
     shutil.copytree(Path(__file__).parent / "runtime", output / "runtime")

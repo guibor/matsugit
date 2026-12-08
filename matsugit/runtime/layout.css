@@ -95,9 +95,11 @@ body:not(.reveal-viewport) .rows > .row + .row {
 .reveal .slides section.cover > .ff-body { order:1; margin:0; }
 .reveal .slides section.cover .ff-media { height:240px; }
 .reveal .slides section.cover img { max-height:240px; width:auto; }
-.reveal .slides .data-table table { font-size:.66em; line-height:1.2; }
+.reveal .slides .data-table table {
+  width:100%; table-layout:fixed; font-size:max(20px,.8em); line-height:1.25;
+}
 .reveal .slides .data-table table th, .reveal .slides .data-table table td { padding:3px 6px; }
-.reveal .slides .data-table table th:first-child { width:44%; }
+.reveal .slides .data-table table :is(th,td) { overflow-wrap:anywhere; }
 .reveal .slides .quotation { font-size:.82em; line-height:1.38; }
 .reveal .slides .quotation p { margin:0 0 .7em; }
 .reveal .slides .quotation p:last-child { margin-bottom:0; }
