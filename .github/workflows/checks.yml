@@ -109,6 +109,7 @@ jobs:
           python3 codex-plugin/tests/agent-edits-browser.py
           python3 codex-plugin/tests/file-trouble-browser.py
           python3 codex-plugin/tests/render-fit-browser.py
+          python3 codex-plugin/tests/slide-table-width-browser.py
           MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/history-browser.py
           MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/agent-edits-browser.py
           MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/render-fit-browser.py

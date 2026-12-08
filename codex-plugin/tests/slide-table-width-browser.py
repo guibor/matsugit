@@ -2,11 +2,14 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from matsugit import core, preview
 SOURCE = """---
 slide-layout: structured
 slide-title-page: false
@@ -42,9 +45,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     measure = """t=>({cols:[...t.tHead.rows[0].cells].map(c=>c.offsetWidth/t.offsetWidth),
         font:parseFloat(getComputedStyle(t.tBodies[0].rows[0].cells[0]).fontSize),
         clipped:[...t.querySelectorAll('th,td')].some(c=>c.scrollWidth>c.clientWidth+1)})"""
-    for width in (1280, 800):
+    preview_output = Path(tmp) / "preview"
+    preview.render(core.config(source, {"theme": os.getenv("MATSUGIT_WIDTH_THEME", "default")}),
+                   preview_output, SOURCE, "slides")
+    for folder, width in ((output,1280), (output,800), (preview_output,1280), (preview_output,800)):
         page.set_viewport_size({"width":width, "height":720})
-        page.goto((output / "slides.html").as_uri())
+        page.goto((folder / "slides.html").as_uri())
         page.wait_for_function("window.Reveal?.isReady()")
         for index in (0, 1):
             page.evaluate("i=>Reveal.slide(i)", index)
