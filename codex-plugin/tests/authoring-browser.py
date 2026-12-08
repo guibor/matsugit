@@ -60,6 +60,19 @@ try:
         frame.locator('[data-action="unfold-section"]').click()
         assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == original
         assert source.read_text() == original
+        # Slash and picker are two inputs to the same contextual action.
+        frame.evaluate("""() => { const e=matsugitWorkspace.editor, at=e.state.doc.length;
+          e.dispatch({changes:{from:at,insert:'\\n'},selection:{anchor:at+1}});e.focus(); }""")
+        page.keyboard.type('/hide-slide')
+        frame.locator('.cm-completionLabel').filter(has_text='/hide-slide').click()
+        draft = frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')
+        assert '{.skip-slide}' in draft and '/hide-slide' not in draft
+        frame.locator('button[data-layout="story"]').click()
+        frame.get_by_role('button',name='Show in presentation',exact=True).click()
+        assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == original+'\n'
+        frame.locator('button[data-layout="split"]').click()
+        frame.evaluate("""() => {const e=matsugitWorkspace.editor, end=e.state.doc.length;
+          e.dispatch({changes:{from:end-1,to:end,insert:''}});}""")
         frame.locator('select[aria-label="Column proportions"]').select_option('1:2')
         assert ':::: columns 1:2' in frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')
         frame.locator('#undo').click()

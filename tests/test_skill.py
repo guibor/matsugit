@@ -49,8 +49,9 @@ class SkillThemeTests(unittest.TestCase):
 @unittest.skipUnless(QUARTO, 'Quarto required to validate Markdown skill examples')
 class SkillRecipeTests(unittest.TestCase):
     def ast(self):
-        return json.loads(run([QUARTO, 'pandoc', '-f', 'markdown', '-t', 'json'],
-                              text=(SKILL / 'assets/slide-types.md').read_text()))
+        from matsugit import sugar
+        source = sugar.markdown((SKILL / 'assets/slide-types.md').read_text())
+        return sugar.blocks(json.loads(run([QUARTO, 'pandoc', '-f', 'markdown', '-t', 'json'],text=source)))
 
     def test_corpus_has_twelve_slides_and_valid_evidence(self):
         ast = self.ast()

@@ -1,7 +1,16 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {wrapElement, snippetTemplate, ratioLine} from '../src/insertions.mjs';
+import {wrapElement, snippetTemplate, ratioLine, collapseSelection} from '../src/insertions.mjs';
 import {structure} from '../src/structure.mjs';
+
+test('wrap existing table lines without retyping cells or breaking an open layout',()=>{
+  const source='## Table\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nNext';
+  const edit=collapseSelection(source,source.indexOf('A'),source.indexOf('2')+1);
+  assert.ok(edit.insert.includes(source.slice(edit.from,edit.to)));
+  assert.ok(edit.insert.startsWith('::: {.collapsible'));
+  const layout='::: columns\ninside\n:::\nafter';
+  assert.throws(()=>collapseSelection(layout,layout.indexOf('inside'),layout.length));
+});
 
 test('wrap selected evidence without changing or duplicating its contents', () => {
   for (const org of [false,true]) {
