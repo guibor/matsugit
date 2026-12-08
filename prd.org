@@ -1,6 +1,8 @@
 #+title: matsugit product requirements
 
 * Discoverable authoring (2026-12-08)
+Authors can invoke slash commands directly on a Markdown heading. A command
+must not become part of the heading or remove its stable link target.
 An author using Formatted should not need to switch to Markdown to insert an
 element, hide a slide, or choose which sections of the reading document fold.
 The same commands must change the same draft from the picker or slash menu.

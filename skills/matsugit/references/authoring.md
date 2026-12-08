@@ -5,8 +5,10 @@
 In Formatted, click a heading and open its three-dot menu. **Make section
 collapsible** applies to that section and its subsections in the reading HTML.
 **Make all sections collapsible** changes the document default, not its title.
-The same actions are available from Insert and by typing `/fold-section` or
-`/fold-document` on an empty line.
+The same actions are available from Add and by typing `/` directly on a
+Markdown heading. For example, type `/fold-section` at the end of a section
+title and select the command. No empty line or switch to Formatted is needed.
+Use `/takeaway` there to add a takeaway to the slide, not to the title.
 
 **Hide from presentation** skips the current slide and its continuations
 in slide output. The reading document, Markdown and Story keep the content.

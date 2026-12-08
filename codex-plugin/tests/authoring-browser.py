@@ -1,6 +1,7 @@
 """Real plugin UI: compact labels, ratio edits, wrapping, snippets and safety."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -40,6 +41,38 @@ try:
         frame.locator('[data-format="slides"]').click()
         wait(frame, '!!matsugitWorkspace.state.rendered?.slides && !matsugitWorkspace.state.rendering')
         frame.locator('#auto').uncheck()
+        def draft():
+            return frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')
+
+        def set_draft(value):
+            frame.evaluate('''s=>{const e=matsugitWorkspace.editor;e.dispatch({
+                changes:{from:0,to:e.state.doc.length,insert:s},selection:{anchor:0}});}''',value)
+
+        sample = '## Review {#review .ruled}\n### Claim\n\nKeep this body.\n\n## Next\n\nNext body.\n'
+        for mode in ('raw','visual'):
+            frame.locator('[data-editor="raw"]').click()
+            set_draft(sample)
+            frame.locator(f'[data-editor="{mode}"]').click()
+            def on_title(command, needle='Review'):
+                frame.evaluate('''needle=>{const e=matsugitWorkspace.editor;
+                    e.dispatch({selection:{anchor:e.state.doc.toString().indexOf(needle)+needle.length}});
+                    e.focus();}''',needle)
+                page.keyboard.type(command)
+                frame.locator('.cm-completionLabel').filter(has_text=re.compile('^'+re.escape(command.strip())+'$')).click()
+            on_title('/hide-slide')
+            assert draft() == sample.replace('.ruled','.ruled .skip-slide'), (mode,draft())
+            on_title(' /show-slide')
+            assert draft() == sample, (mode,draft())
+            on_title('/fold-section','Claim')
+            assert '### Claim {.collapsible}' in draft()
+            on_title('/takeaway')
+            assert draft().startswith('## Review {#review .ruled}\n### Claim {.collapsible}'), (mode,draft(),frame.locator('#notice').inner_text())
+            assert draft().index('Keep this body.') < draft().index('> [!TAKEAWAY]') < draft().index('## Next')
+            assert '/takeaway' not in draft() and source.read_text()==original
+            assert frame.evaluate('''() => {const e=matsugitWorkspace.editor, s=e.state.selection.main;
+                return e.state.sliceDoc(s.from,s.to);}''')=='Key takeaway.'
+        frame.locator('[data-editor="raw"]').click()
+        set_draft(original)
         frame.locator('#compact-markup').dispatch_event('click')
         assert frame.locator('.ff-block-label').count() >= 3
         assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == original

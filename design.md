@@ -1,7 +1,9 @@
 # matsugit design
 
 The insert picker and slash menu share the authoring catalogue. Contextual
-section actions edit heading attributes in place. The slide projection excludes
+commands on a heading resolve against the draft without the command token;
+element insertion follows the picker's placement rules rather than splitting the heading.
+Section actions edit heading attributes in place. The slide projection excludes
 a marked H2 and its continuations; Story and the reading document retain them.
 An explicit takeaway callout and a legacy takeaway div are the same element.
 

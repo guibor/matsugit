@@ -6,7 +6,8 @@ import {structure, slideBoundaries} from './structure.mjs';
 import {roleDescription} from './role-help.mjs';
 import {layoutControl} from './layout-edit.mjs';
 import {sectionActions} from './section-actions.mjs';
-import {chartTypes, wrapElement, snippetTemplate, ratioLine} from './insertions.mjs';
+import {headingCommand} from './heading-command.mjs';
+import {chartTypes, wrapElement, snippetTemplate, ratioLine, placeInsertion} from './insertions.mjs';
 
 const chartNames = {barh:'Horizontal bar',bar:'Vertical bar',line:'Line',stacked:'Stacked bar',stacked100:'100% stacked bar'};
 const recipes = {...__MATSUGIT_TEMPLATES__, ...Object.fromEntries(chartTypes.map((type, index) => ['chart-' + type,
@@ -77,6 +78,42 @@ export function authoringExtensions({isOrg, enabled, onError = () => {}, referen
     cache.set(state.doc, {org, result});
     return result;
   };
+  function headingTarget(state, pos) {
+    return !isOrg() && headingCommand(state,pos,parsed(state));
+  }
+  function atHeading(view, from, to, name, recipe, completion) {
+    if (!enabled()) return;
+    const range=headingTarget(view.state,to);
+    if (!range || range.from!==from) return;
+    const remove={from:range.removeFrom,to:range.removeTo,insert:''};
+    const clean={changes:remove,selection:{anchor:remove.from},annotations:layoutControl.of(true)};
+    const stripped=view.state.update(clean), next=stripped.state, source=next.doc.toString();
+    // Snippet selections/effects already use final-document positions. Compose
+    // the two text changes, and dispatch once without remapping those positions.
+    const apply=spec=>{
+      const changes=next.changes(spec.changes || []);
+      view.dispatch({...spec,changes:stripped.changes.compose(changes),
+        selection:spec.selection || {anchor:changes.mapPos(remove.from)},scrollIntoView:true,
+        annotations:layoutControl.of(true),userEvent:'input.complete'});
+    };
+    try {
+      if (!recipe) {
+        const action=sectionActions(source,remove.from).find(a=>a.name===name);
+        if (action) apply({changes:action.change});
+      } else {
+        const edit=placeInsertion(source,remove.from,name,recipe);
+        const selection=edit.select && {anchor:edit.select.from,head:edit.select.to};
+        if (edit.insert===undefined) { apply({selection}); onError(edit.message); }
+        else if (edit.placeholders===false) apply({changes:edit,selection});
+        else {
+          const value=edit.insert.replaceAll('review-INSERT_ID','review-'+crypto.randomUUID().replaceAll('-','').slice(0,12));
+          snippet(snippetTemplate(value))({state:next,dispatch:tr=>
+            apply({changes:tr.changes,selection:tr.selection,effects:tr.effects})},completion,edit.from,edit.to);
+        }
+      }
+      view.focus();
+    } catch (error) { onError(error.message); }
+  }
   const semantic = ViewPlugin.fromClass(class {
     constructor(view) { this.build(view); }
     update(update) { if (update.docChanged || update.selectionSet || update.transactions.some(t => t.effects.some(e => e.is(compactMarkup) || e.is(slideSeparators)))) this.build(update.view); }
@@ -114,19 +151,25 @@ export function authoringExtensions({isOrg, enabled, onError = () => {}, referen
     EditorView.updateListener.of(update => {
       if (!enabled() || !update.docChanged || !update.transactions.some(t=>t.isUserEvent('input.type'))) return;
       const pos = update.state.selection.main.head, line = update.state.doc.lineAt(pos);
-      if (line.text.trim() === '/' && pos === line.from + line.text.indexOf('/') + 1)
+      if (pos>0 && update.state.sliceDoc(pos-1,pos)==='/' && ((line.text.trim() === '/' && pos === line.from + line.text.indexOf('/') + 1)
+          || headingTarget(update.state,pos)))
         queueMicrotask(()=>{if (update.view.state === update.state && update.view.hasFocus) startCompletion(update.view);});
     }),
     autocompletion({override: [context => {
       if (!enabled()) return null;
       const line = context.state.doc.lineAt(context.pos);
       const prefix = line.text.slice(0, context.pos - line.from);
-      const slash = /^\s*\/[-\w]*$/.test(prefix);
+      const at = headingTarget(context.state,context.pos);
+      const slash = !!at || /^\s*\/[-\w]*$/.test(prefix);
       if (!slash && !context.explicit) return null;
       const outline = parsed(context.state);
       if (outline.literals.some(range => context.pos >= range.from && context.pos <= range.to)
           || outline.blocks.some(block => block.role === 'agent-comment' && context.pos > block.from && context.pos < block.to)) return null;
-      return {from: slash ? line.from + prefix.indexOf('/') : context.pos,
+      const clean = at && context.state.doc.toString();
+      const actions = isOrg() ? [] : at
+        ? sectionActions(clean.slice(0,at.removeFrom)+clean.slice(at.removeTo),at.removeFrom)
+        : sectionActions(context.state.doc.toString(),context.pos,outline);
+      return {from: at ? at.from : slash ? line.from + prefix.indexOf('/') : context.pos,
         validFor: /^\/[-\w]*$/,
         options: Object.entries(recipes).map(([name, recipe]) => ({
           label: '/' + name, detail: recipe.title || recipe.kind, type: 'keyword',
@@ -134,6 +177,7 @@ export function authoringExtensions({isOrg, enabled, onError = () => {}, referen
           boost: recipe.rank === undefined ? -50 : 40 - recipe.rank,
           info: recipe[isOrg() ? 'org' : 'markdown'],
           apply(view, _completion, from, to) {
+            if (at) { atHeading(view,from,to,name,recipe,_completion); return; }
             const selected = view.state.selection.main;
             const wrapping = !selected.empty && !slash && (name.startsWith('chart-') || name.startsWith('takeaway'));
             if (wrapping) { from = selected.from; to = selected.to; }
@@ -149,16 +193,17 @@ export function authoringExtensions({isOrg, enabled, onError = () => {}, referen
             snippet(snippetTemplate(value, !wrapping))(view, _completion, from, to);
             view.focus();
           },
-        })).concat(isOrg() ? [] : sectionActions(context.state.doc.toString(),context.pos,outline).map(action => ({
-          label:'/'+action.name,detail:action.title,type:'keyword',
+        })).concat(actions.map(action => ({
+          label:'/'+action.name,detail:action.title,type:'keyword',boost:at?60:0,
           apply(view,_item,from,to) {
+            if (at) { atHeading(view,from,to,action.name,null,_item); return; }
             const current = sectionActions(view.state.doc.toString(),from).find(a=>a.name===action.name);
             if (!enabled() || !current) return;
             view.dispatch({changes:[current.change,...(from===to?[]:[{from,to,insert:''}])].sort((a,b)=>a.from-b.from),
               annotations:layoutControl.of(true),userEvent:'input'});
             view.focus();
           },
-        })), !isOrg() && reference && slash ? [{label:'/reference',detail:'Numbered section reference',
+        })), !at && !isOrg() && reference && slash ? [{label:'/reference',detail:'Numbered section reference',
           type:'keyword',apply:(_view,_item,from,to)=>reference(from,to)}] : [])};
     }], maxRenderedOptions: 30, aboveCursor: true}),
   ];
