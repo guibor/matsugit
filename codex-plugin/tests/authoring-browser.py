@@ -58,7 +58,15 @@ try:
                     e.dispatch({selection:{anchor:e.state.doc.toString().indexOf(needle)+needle.length}});
                     e.focus();}''',needle)
                 page.keyboard.type(command)
-                frame.locator('.cm-completionLabel').filter(has_text=re.compile('^'+re.escape(command.strip())+'$')).click()
+                match=frame.locator('.cm-completionLabel').filter(has_text=re.compile('^'+re.escape(command.strip())+'$'))
+                if command.strip()=='/show-slide':
+                    match.wait_for()
+                    frame.wait_for_selector('.cm-tooltip-autocomplete [aria-selected="true"]',state='visible')
+                    # Completion ignores keys in the brief interval while the list appears.
+                    page.wait_for_timeout(100)
+                    page.keyboard.press('Enter')
+                else:
+                    match.click()
             on_title('/hide-slide')
             assert draft() == sample.replace('.ruled','.ruled .skip-slide'), (mode,draft())
             on_title(' /show-slide')
