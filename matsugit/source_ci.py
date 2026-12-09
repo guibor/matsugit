@@ -133,15 +133,19 @@ def plan(settings, *, has_assets=None):
 
 
 def workspace_plan(settings):
+    from . import canonical
     from .adopt import SnapshotRequired
     from .git_sync import fingerprint
     from .publication import status
     from .targets import plan as target_plan
-    try:
+    if settings.get('build') != 'ci':
         return settings, target_plan(settings)
-    except SnapshotRequired:
-        if not settings.get('move_source') or settings.get('build') != 'ci':
-            raise
+    if canonical.selected(settings):
+        try:
+            return settings, target_plan(settings)
+        except SnapshotRequired:
+            if not settings.get('move_source'):
+                raise
     settings = dict(settings, move_source=False, _snapshot_notes=True)
     reviewed = target_plan(settings)
     target = Path(reviewed['destination'])
@@ -149,12 +153,17 @@ def workspace_plan(settings):
         output = Path(tmp) / 'bundle'
         prepare(settings, output, reviewed)
         hashes = read_json(output / MANIFEST)['files']
-    if target.exists():
-        receipt = status(settings['source'])
-        location = (reviewed['project_url'], reviewed['branch'], str(target.relative_to(settings['repo'])))
-        if ((receipt.get('project_url'), receipt.get('branch'), receipt.get('source_path')) != location
-                and hashes[reviewed['source_file']] != hashlib.sha256(target.read_bytes()).hexdigest()):
-            raise Error('This page exists, but there is no matching publication receipt for this document. No copy was created or replaced.')
+    receipt = status(settings['source'])
+    relative = target.relative_to(settings['repo']).as_posix()
+    if (receipt.get('project_url'), receipt.get('branch'), receipt.get('source_path')) == (
+            reviewed['project_url'], reviewed['branch'], relative):
+        # A second author can legitimately publish a new copy and update its
+        # ownership manifest. Compare to our last push, not just that manifest.
+        scope = relative if reviewed.get('flat_record') else reviewed['directory']
+        if git(settings['repo'], '--literal-pathspecs', 'diff', '--name-only', receipt['revision'], 'HEAD', '--', scope):
+            raise Error('The published copy changed since your last share. Compare it with your original before publishing. Nothing was overwritten.')
+    elif target.exists() and hashes[reviewed['source_file']] != hashlib.sha256(target.read_bytes()).hexdigest():
+        raise Error('This page exists, but there is no matching publication receipt for this document. No copy was created or replaced.')
     reviewed.update(snapshot=True, updating=target.exists(), files=hashes)
     reviewed['fingerprint'] = fingerprint(reviewed)
     settings['_snapshot_hashes'] = hashes
@@ -165,7 +174,7 @@ def publish_workspace(settings, confirmed=False, deploy=False):
     from .links import describe
     from .publication import record
     from .publish import request_deployment
-    settings, reviewed = workspace_plan(dict(settings, move_source=True))
+    settings, reviewed = workspace_plan(settings)
     source = settings['source']
     if reviewed.get('snapshot'):
         print(f"Publish a copy to {reviewed['destination']}; keep {source} and linked notes local.")

@@ -84,6 +84,37 @@ class SourceCITests(unittest.TestCase):
         with self.assertRaisesRegex(Error, 'not installed'): source_ci.layout(self.settings)
         with self.assertRaises(Error): source_ci.layout(dict(self.settings, ci_layout='topics', source_dir='../topics'))
 
+    def test_emacs_share_copies_a_self_contained_document_without_moving_anything(self):
+        from matsugit.cli import main
+        asset = self.root / 'figure.svg'
+        remote = self.root / 'shared.git'
+        git(self.root, 'init', '--bare', str(remote))
+        git(self.repo, 'remote', 'set-url', 'origin', str(remote))
+        git(self.repo, 'push', 'origin', 'main')
+        git(self.root, 'init', '-b', 'private')
+        git(self.root, 'add', 'deck.md', 'figure.svg')
+        git(self.root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@localhost', 'commit', '-m', 'Private notes')
+        before = git(self.root, 'rev-parse', 'HEAD')
+        original = self.source.read_bytes(), asset.read_bytes()
+        args = ['publish', str(self.source), '--share-source', '--yes', '--build', 'ci']
+        with patch.dict(os.environ, {'MATSUGIT_PUBLICATION_STATE':str(self.root / 'receipts')}), \
+             patch.object(source_ci, 'identity', return_value=('git.example.invalid','team/docs','https://git.example.invalid/team/docs')):
+            self.assertNotEqual(main(args), 0)  # Never infer the notes repository.
+            self.assertEqual(main(args + ['--repo', str(self.repo)]), 0)
+            sha = git(remote, 'rev-parse', 'main')
+            self.assertEqual(main(args + ['--repo', str(self.repo)]), 0)
+            self.assertEqual(git(remote, 'rev-parse', 'main'), sha)
+            self.assertFalse(self.source.is_symlink() or asset.is_symlink())
+            self.assertEqual((self.source.read_bytes(), asset.read_bytes()), original)
+            self.assertEqual(git(self.root, 'rev-parse', 'HEAD'), before)
+            self.assertEqual(git(self.root, 'status', '--porcelain', '--', 'deck.md', 'figure.svg'), '')
+            # A legitimate second publisher updates the manifest as well as the file.
+            self.source.write_text('## Second edition\n')
+            publish(self.settings, confirmed=True)
+            self.source.write_bytes(original[0])
+            with self.assertRaisesRegex(Error, 'changed since your last share'):
+                source_ci.workspace_plan(self.settings)
+
     def test_prepare_markdown_org_assets_without_rendering(self):
         for fmt in ('markdown', 'org'):
             settings = self.settings

@@ -72,7 +72,7 @@ try:
         for hidden in ('#git-sync', '#publish', '#publication-state'):
             assert frame.locator(hidden).is_hidden()
 
-        # First share, starting from an unsaved edit: save, move into the project, send.
+        # First share, starting from an unsaved edit: save, publish a separate copy.
         unrelated = Path(info['repo']) / 'another-project.md'
         unrelated.write_text('Unrelated staged edit\n')
         git(info['repo'], 'add', '--', unrelated.name)
@@ -89,7 +89,7 @@ try:
         settled('Ready to share')
         assert frame.locator('#share-steps li[data-state="next"]').inner_text() == 'Send to the project (team/docs)'
         assert frame.locator('#share-later').is_visible()
-        assert 'https://git.example.invalid/team/docs' in detail() and 'A link stays' in detail()
+        assert 'Your original stays here' in detail() and 'Publish a copy' in detail()
         assert Path(info['source']).read_text().count('first version') == 1 and not Path(info['source']).is_symlink()
         assert not Path(info['destination']).exists()
         page.screenshot(path=str(shots / 'share-ready.png'))
@@ -110,16 +110,14 @@ try:
         page.wait_for_function('(window.openedLinks || []).length === 1', timeout=5000)
         assert page.evaluate('window.openedLinks') == ['https://git.example.invalid/team/docs/-/blob/main/matsugit-site/deck/source.md']
         check_share_links(page, frame, SITE, shots, wait)
-        assert Path(info['source']).is_symlink() and 'first version' in Path(info['destination']).read_text()
+        assert not Path(info['source']).is_symlink() and 'first version' in Path(info['destination']).read_text()
         assert 'first version' in git(root / 'remotes/team/docs.git', 'show', 'main:matsugit-site/deck/source.md')
-        assert frame.evaluate('matsugitWorkspace.state.path') == info['destination']
-        assert frame.locator('#filename').inner_text() == 'deck/source.md'
+        assert frame.evaluate('matsugitWorkspace.state.path') == info['source']
         page.screenshot(path=str(shots / 'share-sent.png'))
         frame.locator('#share-close').click()
         wait(frame, 'document.getElementById("share").textContent.trim() === "Sent"', 20)
         frame.locator('#share').click()
-        settled('Sent, but the site was not asked to update')
-        assert 'glab' in detail()
+        settled('Review publication')
         assert frame.locator('#share-links .share-open[data-link="slides"]').is_visible()
         frame.locator('#share-close').click()
         # The same links stay one click away in the "..." menu.
@@ -132,9 +130,18 @@ try:
         page.wait_for_function('window.openedLinks.length === 2', timeout=5000)
         assert page.evaluate('window.openedLinks').pop() == 'https://git.example.invalid/team/docs/-/blob/main/matsugit-site/deck/source.md'
 
+        # Open the shared copy itself to exercise in-place two-way sync.
+        host.terminate()
+        host.wait(timeout=20)
+        host = subprocess.Popen(['node', str(ROOT / 'codex-plugin/tests/browser-host.mjs')],
+                                env=dict(env, MATSUGIT_TEST_SOURCE=info['destination']), stdout=subprocess.PIPE, text=True)
+        ready = json.loads(host.stdout.readline())
+        page.goto(f'http://127.0.0.1:{ready["port"]}')
+        frame = page.frames[1]
+        wait(frame, '!!window.matsugitWorkspace?.state.rendered')
+        frame.locator('#auto').uncheck()
         # Later changes: one check, one confirmation.
         edit('first version', 'second version')
-        wait(frame, 'document.getElementById("share").textContent.trim() === "Share changes"', 20)
         frame.locator('#share').click()
         settled('You have unsaved changes')
         assert frame.locator('#share-links .share-open[data-link="document"]').is_visible()
@@ -301,7 +308,7 @@ try:
             assert frame.evaluate('document.documentElement.scrollWidth <= innerWidth')
             frame.locator('#share-close').click()
         assert not errors, errors
-        print('PASS: first share with save and move, later changes, colleague edits, conflicts, editing during CI, advanced views', flush=True)
+        print('PASS: first share preserves original, in-project changes, colleague edits, conflicts, editing during CI, advanced views', flush=True)
         page.close(run_before_unload=False)
         browser.close()
 finally:

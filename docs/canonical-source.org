@@ -4,7 +4,20 @@ Most people should use the workspace's =Share= button (plugin 0.27), which
 drives the operations below one plain step at a time. This page documents those
 operations and the detailed views behind =Share > More options=.
 
-* Move and leave a link
+* Default: keep the original in place
+
+=Share= in the workspace and =M-x matsugit-publish= in Emacs publish to the
+selected project. When you work outside that project, Matsugit sends a portable
+copy of the document and required assets. You and your agent keep editing the
+same regular file at its original path. The containing notes repository is not
+a publishing destination just because Git tracks the file there.
+
+Share again to update the same page. A changed shared copy requires review;
+GitLab edits do not automatically flow back into the separate original. If
+you work directly in the target checkout, Matsugit updates the file in place.
+Existing symlinks from earlier releases still work and are not migrated.
+
+* Optional: move and leave a link
 
 Core 0.15 / plugin 0.11 add explicit move-and-link for Source to CI publication.
 In the workspace, open Publish, choose the target and =Source to CI=, enable

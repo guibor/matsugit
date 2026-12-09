@@ -38,8 +38,7 @@ def receipt_plan(result):
 
 
 def status(source):
-    """mode 'sync': the file is tracked in a checkout with an upstream, so sharing
-    means exchanging changes. mode 'new': it first has to be put into a project."""
+    """Sync tracked sources in registered projects; otherwise offer a publishing target."""
     source = Path(source).expanduser().resolve()
     data = preferences()
     profiles = data.get('publish_targets', {})
@@ -58,6 +57,9 @@ def status(source):
     except (Error, OSError, ValueError):
         return result
     name, profile = target_for(repo, profiles)
+    if not name:
+        # Being tracked in a personal notes repo is not a publishing choice.
+        return result
     label, url = project(repo, profile.get('remote', 'origin'))
     result.update(mode='sync', repo=str(repo), branch=info['branch'], target=name, label=label or repo.name,
                   project_url=url, site_url=profile.get('site_url'),

@@ -59,4 +59,4 @@ def check_share_links(page, frame, site, shots, wait):
     frame.evaluate('''() => {document.execCommand=window.originalCopy;
       Object.defineProperty(navigator,'clipboard',{configurable:true,value:window.originalClipboard});}''')
     frame.locator('#share').click()
-    wait(frame, 'document.getElementById("share-title").textContent.startsWith("Sent")')
+    wait(frame, 'document.getElementById("share-title").textContent === "Review publication"')

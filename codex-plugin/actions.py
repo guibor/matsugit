@@ -122,7 +122,7 @@ def main(request):
         raise Error('Unknown workspace action')
     if source.read_bytes().decode('utf-8') != request['text']:
         raise Error('Save the current draft before publishing. The original file was not changed')
-    if settings.get('move_source') and settings.get('build') == 'ci':
+    if settings.get('build') == 'ci':
         from matsugit.source_ci import workspace_plan
         settings, current = workspace_plan(settings)
     else:

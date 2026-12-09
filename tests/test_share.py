@@ -52,6 +52,14 @@ class ShareStatusTests(unittest.TestCase):
         (self.repo / 'draft.md').write_text('# Draft\n')
         self.assertEqual(share.status(self.repo / 'draft.md')['mode'], 'new')
 
+    def test_tracked_private_note_is_not_an_implicit_publishing_target(self):
+        data = json.loads(self.config.read_text())
+        data['publish_targets']['docs']['repo'] = str(self.root / 'shared')
+        self.config.write_text(json.dumps(data))
+        result = share.status(self.repo / 'deck.md')
+        self.assertEqual((result['mode'], result['default']), ('new', 'docs'))
+        self.assertNotIn('repo', result)
+
     def test_a_push_into_a_configured_project_can_be_checked_and_another_cannot(self):
         described, environment = share.receipt_plan({'repo': str(self.repo), 'branch': 'main', 'etag': 'a' * 64})
         self.assertEqual((described['provider'], described['project_url'], described['build'], described['site_url']),

@@ -371,9 +371,9 @@ in rendered output remains governed by the document and renderer settings."
   (interactive "P")
   (let ((source (matsugit--source)))
     (when (yes-or-no-p
-           (format "Share%s with %s? Source CI moves the file and attachments there and leaves links, or updates a published copy if moving is unsafe. "
+           (format "Share%s with %s? Your file and attachments stay where they are. "
                    (if deploy " and request configured deployment" "")
-                   (or matsugit-target matsugit-target-repo "the configured/current repository")))
+                   (or matsugit-target matsugit-target-repo "the configured publishing target")))
       (matsugit--run
        (append (list "publish" source "--share-source" "--yes")
                (when deploy '("--deploy"))

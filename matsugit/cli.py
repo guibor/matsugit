@@ -119,7 +119,7 @@ def main(argv=None):
         if name in ('publish', 'publish-plan'):
             strategy = p.add_mutually_exclusive_group()
             strategy.add_argument('--move-source', action='store_true', default=None, help='For source CI: move source/assets into target and leave local symlinks (explicit opt-in)')
-            strategy.add_argument('--share-source', action='store_true', help='Use workspace Share: move and link when safe, otherwise review a portable snapshot')
+            strategy.add_argument('--share-source', action='store_true', help='Use workspace Share: publish a copy without moving the original; update in place inside the target')
             p.add_argument('--build', choices=['ci', 'local'], help='Build on CI from source, or render locally before pushing')
             p.add_argument('--ci-layout', choices=['native', 'topics'])
             p.add_argument('--source-dir')
@@ -252,7 +252,7 @@ def main(argv=None):
             from .targets import plan
             if args.share_source and settings.get('build') == 'ci':
                 from .source_ci import workspace_plan
-                _, reviewed = workspace_plan(dict(settings, move_source=True))
+                _, reviewed = workspace_plan(settings)
             else:
                 reviewed = plan(settings)
             print(json.dumps(reviewed, indent=2))

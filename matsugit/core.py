@@ -179,6 +179,8 @@ def config(source, overrides=None):
         settings.update(resolve(target, settings))
         settings['target'] = target
     settings.update({k: v for k, v in (overrides or {}).items() if v is not None})
+    if overrides.get('share_source') and not settings.get('repo'):
+        raise Error('Choose a publishing target (--target or --repo) first. Your source repository was not selected.')
     settings['move_source'] = bool(overrides.get('move_source'))  # Never enabled by document/project configuration.
     settings["source"] = source
     settings["source_root"] = root

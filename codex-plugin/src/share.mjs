@@ -254,7 +254,7 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
         }
         paint({title: previous?.revision ? 'Review publication' : 'Not shared yet', detail: (previous?.revision
           ? 'Your source stays on this computer. Review the destination before updating the shared page.'
-          : 'Choose the project where people should read this file. The next step shows what will be sent and whether the original will move.') + (dirty() ? '\n\nYour unsaved changes are saved first.' : ''),
+          : 'Choose the project where people should read this file. Your original stays here.') + (dirty() ? '\n\nYour unsaved changes are saved first.' : ''),
           action: 'See what will be shared', next: 'plan-new', pick: true, steps: {save: dirty() ? 'next' : 'done', send: dirty() ? 'todo' : 'next'}});
       } else if (dirty()) {
         paint({title: 'You have unsaved changes', detail: `The next step saves them and looks in ${destination(info)} for changes from others. Nothing is sent yet.`, action: 'Save and check', next: 'check',
@@ -342,7 +342,7 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
       if (doing === 'check') await check(current);
       else if (doing === 'plan-new') {
         await saved();
-        const args = {...snapshot(), target: $('share-destination').value, build: 'ci', move_source: true};
+        const args = {...snapshot(), target: $('share-destination').value, build: 'ci', move_source: false};
         context.label = $('share-destination').selectedOptions[0]?.dataset.label || context.label;
         const job = await run('plan', args, progress);
         if (current !== visit) return;

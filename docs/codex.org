@@ -814,11 +814,10 @@ Opening it shows one state and at most one action:
 | Up to date | Nothing to do; the link is shown |
 | Sent / Live / the site did not rebuild | The outcome, with the link |
 
-The first share moves the deck into the project folder and leaves a link where
-it was; the workspace follows it (see [[file:canonical-source.org][one canonical source]]). There is no second
-copy to keep in step. Later shares exchange changes with the project: separate
-edits combine by themselves, pictures and files the deck uses go with it, and
-nothing is sent before the final =Share now=.
+The first share from outside the project publishes a copy. The workspace
+stays on the original, and sharing again updates that same page. Work directly
+in the publishing checkout for two-way Git sync, or explicitly choose to
+[[file:canonical-source.org][move and leave a link]]. Nothing is sent before the final =Share now=.
 
 From 0.28 the dialog lists the three steps in order (saved on this computer,
 sent to the project, the site shows it) and marks each as done, next, in

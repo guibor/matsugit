@@ -367,9 +367,9 @@ baseline in `applyMerged()`.
 
 Share adds no new Git operation; it sequences the reviewed ones. `share-status`
 (`share.status()`, local only) says whether the open file is tracked in a
-checkout with an upstream. If not (`mode: new`), Share runs the existing
-publish `plan` and `publish` with move-and-link into a chosen CI target, and the
-store follows the move. If so (`mode: sync`), it runs `exchange-plan`, merges
+registered publishing checkout with an upstream. If not (`mode: new`), Share
+and Emacs publish a portable copy to the selected CI target and keep editing
+the original. Relocation requires explicit opt-in. In `mode: sync`, Share runs `exchange-plan`, merges
 base, local and incoming text with the existing three-way merge, and then either
 pulls (`sync`), opens the existing conflict dialog, or sends with `exchange`.
 `receipt_plan()` attaches the project and provider to that push so
