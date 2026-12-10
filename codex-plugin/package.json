@@ -1,6 +1,6 @@
 {
   "name": "matsugit-codex-workspace",
-  "version": "0.36.46",
+  "version": "0.36.47",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -34,6 +34,7 @@
     "zod": "^4.6.6"
   },
   "overrides": {
+    "@hono/node-server": "2.1.11",
     "@openai/mcp-extensions": {
       "zod": "$zod"
     }
