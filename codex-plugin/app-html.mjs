@@ -4,12 +4,14 @@
 import fs from 'node:fs';
 import {brotliDecompressSync} from 'node:zlib';
 
-export function bundledApp(server = new URL('./bundle/server.mjs', import.meta.url)) {
+export function bundledRuntime(server = new URL('./bundle/server.mjs', import.meta.url)) {
   const source = fs.readFileSync(server, 'utf8');
   const match = /new PluginRuntime\("([A-Za-z0-9+/=]+)"\)/.exec(source);
   if (!match) throw Error('No embedded runtime in ' + server);
-  return JSON.parse(brotliDecompressSync(Buffer.from(match[1], 'base64'))).app;
+  return JSON.parse(brotliDecompressSync(Buffer.from(match[1], 'base64')));
 }
+
+export const bundledApp = server => bundledRuntime(server).app;
 
 // `node app-html.mjs > app.html` writes the page for inspection.
 if (process.argv[1] && fs.existsSync(process.argv[1]) &&
