@@ -10,6 +10,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from matsugit import core, preview
+from matsugit.authoring import template
 SOURCE = """---
 slide-layout: structured
 slide-title-page: false
@@ -35,7 +36,8 @@ slide-title-page: false
 
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     source = Path(tmp) / "sample.md"
-    source.write_text(SOURCE)
+    text = SOURCE + '\n' + template('status-matrix', fragment=True) + '\n' + template('evidence-right', fragment=True)
+    source.write_text(text)
     output = Path(tmp) / "out"
     subprocess.run([ROOT / "bin/matsugit", "render", source, "--only", "slides",
                     "--theme", os.getenv("MATSUGIT_WIDTH_THEME", "default"),
@@ -47,7 +49,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         clipped:[...t.querySelectorAll('th,td')].some(c=>c.scrollWidth>c.clientWidth+1)})"""
     preview_output = Path(tmp) / "preview"
     preview.render(core.config(source, {"theme": os.getenv("MATSUGIT_WIDTH_THEME", "default")}),
-                   preview_output, SOURCE, "slides")
+                   preview_output, text, "slides")
     for folder, width in ((output,1280), (output,800), (preview_output,1280), (preview_output,800)):
         page.set_viewport_size({"width":width, "height":720})
         page.goto((folder / "slides.html").as_uri())
@@ -63,4 +65,26 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert all(.19 <= col <= .31 for col in cols) and data["font"] >= 20, data
             else:
                 assert .20 <= cols[0] <= .30 and cols[1] > .68, data
+        page.evaluate("Reveal.slide(2)")
+        matrix = page.locator("section.present .content-table table")
+        data = matrix.evaluate(measure)
+        assert data['cols'][0] > .45 and min(data['cols']) > .10 and not data['clipped'], data
+        assert data['font'] >= 20 and not page.evaluate("matsugitFit.measure(Reveal.getCurrentSlide()).readingIssue"), data
+        page.evaluate("Reveal.slide(3)")
+        columns = page.locator("section.present .columns > .column")
+        widths = columns.evaluate_all("els => els.map(el=>el.offsetWidth)")
+        assert len(widths) == 2 and widths[1] > widths[0]*1.5, widths
+        issue = page.evaluate("""() => {
+          const s = Reveal.getCurrentSlide(), c = s.querySelector('.column'), img = new Image();
+          img.style.cssText = 'display:block;width:20px;height:20px;margin-left:100%';
+          c.append(img); const issue=matsugitFit.measure(s).readingIssue; img.remove(); return issue;
+        }""")
+        assert 'column' in issue, issue
+        issue = page.evaluate("""() => {
+          const s = Reveal.getCurrentSlide(), header = s.querySelector('th'), span=document.createElement('span');
+          span.style.cssText='display:block;font:20px monospace;width:9.3ch;line-height:1.3;word-break:break-all';
+          span.textContent='Identifier'; header.append(span);
+          const issue=matsugitFit.measure(s).readingIssue; span.remove(); return issue;
+        }""")
+        assert 'Identifier' in issue, issue
     browser.close()

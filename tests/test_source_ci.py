@@ -49,12 +49,14 @@ class SourceCITests(unittest.TestCase):
         git(self.root, 'init', '--bare', str(remote))
         git(self.repo, 'remote', 'set-url', 'origin', str(remote))
         git(self.repo, 'push', 'origin', 'main')
-        settings = dict(self.settings, ci_layout='topics', move_source=True)
+        settings = dict(self.settings, ci_layout='topics', move_source=False)
         location = 'topics/matsugit/deck.md'
         with patch.dict(os.environ, {'MATSUGIT_PUBLICATION_STATE':str(self.root / 'receipts')}), \
              patch.object(source_ci, 'identity', return_value=('git.example.invalid','team/docs','https://git.example.invalid/team/docs')):
             for i in range(2):
                 original = self.source.read_bytes()
+                with self.assertRaisesRegex(Error, 'links to another local document|overwrite'):
+                    source_ci.workspace_plan(dict(settings, move_source=True))
                 cfg, reviewed = source_ci.workspace_plan(settings)
                 self.assertTrue(reviewed['snapshot'])
                 self.assertEqual(reviewed['updating'], bool(i))

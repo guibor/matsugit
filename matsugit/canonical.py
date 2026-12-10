@@ -33,11 +33,12 @@ def preflight(settings, paths, *, relocating=False):
 
 
 def plan(settings):
-    from .source_ci import layout, MANIFEST
+    from .source_ci import check_destination, layout, MANIFEST
     from .publish import identity
     repo, source = settings['repo'], settings['source']
     kind, directory = layout(settings)
     relocation = None
+    existing_bundle = False
     if source.is_relative_to(repo):
         destination = source
         if kind == 'topics':
@@ -54,13 +55,33 @@ def plan(settings):
             raise Error('Choose move-and-link explicitly')
         folder = inside(repo, str(Path(directory) / settings['slug']))
         record = repo / 'matsugit-publications' / directory / (source.stem + ('.org' if source.suffix.lower() == '.org' else '.md') + '.json')
-        if (folder / MANIFEST).is_file() or (kind == 'topics' and record.is_file()):
-            raise adopt.SnapshotRequired('There is already a published copy. Update the existing page instead of moving to a new URL.')
-        if folder.exists():
+        marker = folder / MANIFEST
+        existing_bundle = marker.is_file()
+        existing_flat = kind == 'topics' and record.is_file()
+        for metadata in [path for path, exists in ((marker, existing_bundle), (record, existing_flat)) if exists]:
+            rel = metadata.relative_to(repo).as_posix()
+            if (metadata.resolve() != metadata or not git(repo, '--literal-pathspecs', 'ls-tree', 'HEAD', '--', rel)
+                    or git(repo, '--literal-pathspecs', 'status', '--porcelain', '--', rel)):
+                raise Error(f'Publication metadata changed at {metadata}. Review it before moving.')
+        if existing_flat and (record.resolve() != record or read_json(record).get('slug') != settings['slug']):
+            raise Error('The existing publication record does not match this page. Nothing moved or copied.')
+        flat_path = folder.parent / source.name
+        occupied_flat = kind == 'topics' and (flat_path.exists() or flat_path.is_symlink() or existing_flat)
+        if folder.exists() and occupied_flat:
+            raise Error('Two existing destinations claim this page. Compare them before moving; neither was changed.')
+        if existing_bundle:
+            check_destination(folder, source)
+            name = read_json(marker).get('source_file')
+            if name not in (source.name, 'source' + source.suffix.lower()):
+                raise Error('Existing bundle names a different source. Nothing moved or copied.')
+            destination = folder / name
+        elif folder.exists() and (kind != 'topics' or not (folder / source.name).is_file()):
             raise Error('Move-and-link requires a new destination folder; reconcile an existing published copy explicitly')
-        if kind == 'topics':
-            folder = folder if len(adopt.inventory(source)) > 1 else folder.parent
+        elif kind == 'topics':
+            folder = folder if folder.exists() or (not occupied_flat and len(adopt.inventory(source)) > 1) else folder.parent
             destination = folder / source.name
+            if existing_flat and not destination.is_file():
+                raise Error('The previously published file is missing. Reconcile it before moving.')
             if source.suffix.lower() not in ('.md', '.org'):
                 raise Error('Topics CI renders .md and .org; rename the source before moving it')
             if destination.with_suffix('.md' if source.suffix.lower() == '.org' else '.org').exists():
@@ -68,6 +89,8 @@ def plan(settings):
         else:
             destination = folder / ('source.org' if source.suffix.lower() == '.org' else 'source.md')
         relocation = adopt.plan(source, repo, str(destination.relative_to(repo)))
+        if existing_bundle and not all(move.get('reuse') for move in relocation['moves']):
+            raise Error('The published bundle uses different source or asset paths. Compare it with the original before moving; nothing moved or copied.')
     inventory = adopt.inventory(source, root=repo if source.is_relative_to(repo) and kind == 'topics' else None)
     if not relocation:
         for asset in inventory:
@@ -76,7 +99,8 @@ def plan(settings):
         inventory = [source]
     files = {str(path if not relocation else destination if path == source else destination.parent / path.relative_to(source.parent)): adopt.digest(path)
              for path in inventory}
-    if kind == 'native' and relocation:
+    install_inputs = kind == 'native' and bool(relocation) and not existing_bundle
+    if install_inputs:
         if any(Path(p).relative_to(destination.parent).parts[0] in ('theme', MANIFEST) for p in files):
             raise Error('Attachment collides with CI theme or manifest files')
         # Theme contents are part of the reviewed plan, not hidden mutable inputs.
@@ -86,7 +110,7 @@ def plan(settings):
                 if p.is_file():
                     files[str(destination.parent / p.relative_to(temp))] = adopt.digest(p)
     paths = [str(Path(path).relative_to(repo)) for path in files]
-    if kind == 'native' and relocation:
+    if install_inputs:
         paths.append(str((destination.parent / MANIFEST).relative_to(repo)))
     revision = preflight(settings, paths, relocating=bool(relocation))
     host, _, base = identity(repo, settings['remote'])
@@ -98,7 +122,7 @@ def plan(settings):
                 project_url=base, provider=settings.get('provider', 'github' if host == 'github.com' else 'gitlab'),
                 directory=str(destination.parent.relative_to(repo)), destination=str(destination),
                 theme=settings['theme'] if kind == 'native' else 'Managed by existing target CI',
-                ci_layout=kind, files=files, revision=revision, site_url=settings.get('site_url'),
+                ci_layout=kind, install_inputs=install_inputs, files=files, revision=revision, site_url=settings.get('site_url'),
                 deployment=settings.get('deployment', 'ci'),
                 warning=('Exact source and referenced assets are committed; original paths become local symlinks.' if relocation else
                          'Only the selected source is committed; the site uses the already committed assets.')
@@ -128,10 +152,10 @@ def publish(settings, confirmed=False, deploy=False):
         # stay intact. Relocation itself is a checked, rollback-capable operation.
         with tempfile.TemporaryDirectory(prefix='matsugit-adopt-ci-') as temp:
             extra = Path(temp)
-            if updated['ci_layout'] == 'native':
+            if updated['install_inputs']:
                 install_theme(settings, extra)
             folder = Path(updated['destination']).parent
-            if updated['ci_layout'] == 'native':
+            if updated['install_inputs']:
                 write_json(extra / MANIFEST, dict(version=1, source_file=Path(updated['destination']).name,
                                         ci_layout='native', handout=bool(settings.get('handout')),
                                         files={str(Path(p).relative_to(folder)): h for p, h in updated['files'].items()}))

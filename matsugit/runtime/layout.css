@@ -100,6 +100,15 @@ body:not(.reveal-viewport) .rows > .row + .row {
 }
 .reveal .slides .data-table table th, .reveal .slides .data-table table td { padding:3px 6px; }
 .reveal .slides .data-table table :is(th,td) { overflow-wrap:anywhere; }
+/* Unlike data-table, these columns take their proportions from the cell text. */
+.reveal .slides .content-table table {
+  width:100%; table-layout:auto; font-size:max(20px,.9em);
+}
+.reveal .slides .content-table table > colgroup > col { width:auto !important; }
+.reveal .slides .content-table table :is(th,td) {
+  padding:.28em .55em; vertical-align:top; overflow-wrap:break-word; word-break:normal;
+}
+.reveal .slides .content-table table th { text-align:start; }
 .reveal .slides .quotation { font-size:.82em; line-height:1.38; }
 .reveal .slides .quotation p { margin:0 0 .7em; }
 .reveal .slides .quotation p:last-child { margin-bottom:0; }

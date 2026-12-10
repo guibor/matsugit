@@ -1,5 +1,11 @@
 # matsugit design
 
+A content-table opts into intrinsic widths for status matrices. Balanced data
+tables retain their existing layout. Reading diagnostics inspect the final
+slide geometry, not Markdown character counts, and never rewrite the source.
+An explicit move must not fall back to a snapshot. A clean, tracked destination
+with identical bytes can become the single source without rewriting it.
+
 Slide data tables fill their region. Unspecified columns share the width;
 author-specified proportions still come from the table's colgroup. The
 reading document uses its own table layout.

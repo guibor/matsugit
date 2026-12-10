@@ -5,7 +5,33 @@
   // Geometry/CSS, not that attribute, determines whether they can be measured.
   const excluded = '.notes,.speaker-notes,.slide-menu,.ff-annotation-lines,.ff-canvas-dialog';
   const shown = el => !el.closest(excluded) && el.getClientRects().length && getComputedStyle(el).display !== 'none';
-  function measure(slide) {
+  function readingIssue(slide, tolerance) {
+    for (const el of slide.querySelectorAll('.column :is(img,svg), .ff-region :is(img,svg)')) {
+      if (!shown(el) || el.closest('svg') !== (el.matches('svg') ? el : null)) continue;
+      const limit = el.closest('.column,.ff-region').getBoundingClientRect(), box = el.getBoundingClientRect();
+      if (box.right > limit.right + tolerance || box.left < limit.left - tolerance)
+        return 'An exhibit extends outside its column. Give it a wider column or its own slide.';
+    }
+    // Diagnose a word split by CSS, not an intentional wrap between words.
+    const range = document.createRange();
+    let budget = 160;
+    for (const cell of slide.querySelectorAll('thead th')) {
+      if (!shown(cell)) continue;
+      const nodes = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      for (let node; (node = nodes.nextNode());) {
+        for (const m of node.textContent.matchAll(/[A-Za-z\u05d0-\u05ea]{4,}/g)) {
+          if (--budget < 0) return '';
+          const end = m.index + m[0].length;
+          range.setStart(node, end-2); range.setEnd(node, end);
+          const rects = range.getClientRects();
+          if (rects.length > 1 && Math.abs(rects[0].top - rects[rects.length-1].top) > tolerance)
+            return 'The header "' + m[0].slice(0,60) + '" wraps its last letter onto another line. Widen the column or shorten the label.';
+        }
+      }
+    }
+    return '';
+  }
+  function measure(slide, review = true) {
     if (!slide || !shown(slide) || !slide.offsetWidth) return null;
     const box = slide.getBoundingClientRect(), scale = box.width / slide.offsetWidth;
     if (!(scale > 0)) return null;
@@ -33,6 +59,7 @@
         && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > tolerance;
     }));
     return {id: slide.id, title: slide.querySelector('h1,h2')?.textContent || slide.id,
+      readingIssue:review ? readingIssue(slide, tolerance) : '',
       overflow, overlap, broken: [...slide.querySelectorAll('img')].some(el => shown(el) && el.complete && !el.naturalWidth)};
   }
   const applied = new WeakMap();
@@ -52,7 +79,7 @@
         saved.get(el).push([name, el.style.getPropertyValue(name), el.style.getPropertyPriority(name)]);
       el.style.setProperty(name, value, 'important');
     };
-    const check = () => { window.matsugitMedia?.fitSlide(slide); return measure(slide); };
+    const check = () => { window.matsugitMedia?.fitSlide(slide); return measure(slide, false); };
     let report = check();
     slide.dataset.ffFitScale = '1';
     slide.dataset.ffFitSpacing = 'normal';

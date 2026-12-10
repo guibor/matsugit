@@ -85,7 +85,10 @@ def plan(source, repo, destination):
     repo = Path(repo).expanduser().resolve(strict=True)
     if Path(git(repo, 'rev-parse', '--show-toplevel')).resolve() != repo:
         raise Error('Choose a checkout root')
+    requested = Path(destination)
     destination = inside(repo, destination)
+    if repo / requested != destination:
+        raise Error('Destination must not follow a target symlink')
     expected = ('.org',) if source.suffix.lower() == '.org' else ('.md', '.markdown')
     if destination.suffix.lower() not in expected:
         raise Error('Move-and-link preserves source format; choose the same file extension')
@@ -99,13 +102,22 @@ def plan(source, repo, destination):
             raise Error('An attachment is already in the target repo; do not relocate it implicitly')
         target = destination if path == source else destination.parent / path.relative_to(source.parent)
         relative = target.relative_to(repo)
-        if inside(repo, relative) != target or target.exists() or target.is_symlink():
+        if inside(repo, relative) != target or target.is_symlink():
             raise Error(f'Refusing to overwrite a destination or follow a target symlink: {target}')
         if any((repo / Path(*relative.parts[:i])).is_symlink() for i in range(1, len(relative.parts))):
             raise Error('Destination parent is a symlink')
-        if git(repo, 'ls-files', '--', relative.as_posix()):
+        tracked = git(repo, '--literal-pathspecs', 'ls-files', '--', relative.as_posix())
+        checksum = digest(path)
+        if target.exists():
+            if (not tracked or not target.is_file()
+                    or git(repo, '--literal-pathspecs', 'status', '--porcelain', '--', relative.as_posix())
+                    or digest(target) != checksum):
+                raise Error(f'Refusing to overwrite {target}. Compare it with {path}; no move or copy was made.')
+            moves.append(dict(source=str(path), destination=str(target), sha256=checksum, reuse=True))
+            continue
+        if tracked:
             raise Error(f'Destination is tracked but deleted locally: {relative}')
-        moves.append(dict(source=str(path), destination=str(target), sha256=digest(path)))
+        moves.append(dict(source=str(path), destination=str(target), sha256=checksum))
     if len({m['destination'] for m in moves}) != len(moves):
         raise Error('Source filename collides with an attachment')
     data = dict(source=str(source), destination=str(destination), repo=str(repo), moves=moves)
@@ -134,6 +146,8 @@ def apply(reviewed):
     try:
         for move in reviewed['moves']:
             source, target = Path(move['source']), Path(move['destination'])
+            if move.get('reuse'):
+                continue  # A pre-existing file must never enter the rollback deletion list.
             target.parent.mkdir(parents=True, exist_ok=True)
             with target.open('xb') as out:
                 installed.append(move)
@@ -154,7 +168,8 @@ def apply(reviewed):
             link = Path(name + '.link')
             try:
                 link.symlink_to(os.path.relpath(target, source.parent))
-                if digest(source) != move['sha256'] or digest(backup) != move['sha256']:
+                if (target.resolve() != target or digest(target) != move['sha256']
+                        or digest(source) != move['sha256'] or digest(backup) != move['sha256']):
                     raise Error('Source changed during relocation; recovery copy retained')
                 os.replace(link, source)
             finally:

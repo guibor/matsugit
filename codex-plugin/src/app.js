@@ -627,6 +627,11 @@ window.addEventListener('message', event => {
       message:fit.overflow ? "Content doesn't fit." : 'Slide content overlaps.',
       how:'Shorten the content or choose a manual slide break. Nothing has been changed; exporting now may retain this layout problem.',
     });
+    else if (fit.readingIssue) fitFindings.set(fit.id, {
+      code:'rendered-fit', severity:'tip', slide:number || null,
+      title:fit.title, from, line:editor.state.doc.lineAt(from).number,
+      message:'Check exhibit readability.', how:fit.readingIssue,
+    });
     else fitFindings.delete(fit.id);
     check.refresh();
   }

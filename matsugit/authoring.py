@@ -2,6 +2,65 @@
 from pathlib import Path
 
 TEMPLATES = {
+    'status-matrix': '''## Which stages are ready?
+### Compare the same readiness criteria across the two pilots
+
+::: content-table
+| Delivery stage | Pilot A | Pilot B |
+| :--- | :--- | :--- |
+| Establish the reference measurement | Ready | Ready |
+| Independently reproduce the result | In review | Planned |
+| Agree on release criteria | Planned | Planned |
+:::
+
+::: source
+Illustrative status only. Replace with the dated review.
+:::
+''',
+    'evidence-right': '''## Where the two checks disagree
+
+::::: columns
+:::: {.column width="35%"}
+#### Interpretation
+The first check passed. The repeat is the decision gate.
+::::
+:::: {.column width="65%"}
+#### Evidence
+| Check | First run | Repeat |
+| :--- | :--- | :--- |
+| Input validation | Pass | Pass |
+| Repeatability | Pass | Pending |
+::::
+:::::
+
+::: source
+Illustrative checks. Replace with the actual test and conditions.
+:::
+''',
+    'exhibit-sequence': '''## The pilot shortened review time
+### Read the baseline and pilot on the same scale
+
+:::: {.chart type="barh" unit="minutes" caption="Illustrative median review time"}
+| Review | Minutes |
+| :--- | ---: |
+| Baseline | 12 |
+| Pilot | 8 |
+::::
+
+## What the timing does not establish
+
+:::: comparison
+#### Observed
+The pilot had a lower median review time.
+
+#### Still to test
+Repeat with the same mix of requests before changing the process.
+::::
+
+::: source
+Illustrative exercise, not a measured result.
+:::
+''',
     'cover': '''## Working deck {.cover}
 ### The purpose and decision this deck supports
 
@@ -287,6 +346,9 @@ CATALOG = {
     'summary': ('slide', 'Answer first', 'The recommendation, then the reasons behind it.', 'summary'),
     'evidence': ('slide', 'Evidence beside its meaning', 'A table on the left, what it means on the right.', 'wide'),
     'table': ('slide', 'Table and what it means', 'A full-width table above, the implication below.', 'stack'),
+    'status-matrix': ('slide', 'Status matrix', 'Give descriptive row labels room beside short status values.', 'table'),
+    'evidence-right': ('slide', 'Interpretation beside evidence', 'A short reading on the left, a wider exhibit on the right.', 'wide'),
+    'exhibit-sequence': ('slide', 'Exhibit then interpretation', 'Two slides: show the result at full width, then explain its limits.', 'section'),
     'exhibit': ('slide', 'One table', 'Let a single table carry the point.', 'table'),
     'chart-slide': ('slide', 'Chart', 'A bar chart drawn from a small table.', 'chart'),
     'metrics': ('slide', 'Key numbers', 'Up to four headline figures, each with a line of context.', 'metrics'),

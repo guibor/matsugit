@@ -134,18 +134,13 @@ def plan(settings, *, has_assets=None):
 
 def workspace_plan(settings):
     from . import canonical
-    from .adopt import SnapshotRequired
     from .git_sync import fingerprint
     from .publication import status
     from .targets import plan as target_plan
     if settings.get('build') != 'ci':
         return settings, target_plan(settings)
     if canonical.selected(settings):
-        try:
-            return settings, target_plan(settings)
-        except SnapshotRequired:
-            if not settings.get('move_source'):
-                raise
+        return settings, target_plan(settings)
     settings = dict(settings, move_source=False, _snapshot_notes=True)
     reviewed = target_plan(settings)
     target = Path(reviewed['destination'])

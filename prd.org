@@ -1,5 +1,11 @@
 #+title: matsugit product requirements
 
+* Flexible exhibits and predictable moves (2026-12-10)
+Authors can give the exhibit the larger column on either side, use intrinsic
+widths for short status values, or put interpretation on a separate slide.
+Report stranded header letters and images escaping a column in slide review.
+Move must retain one editable source or stop. Ordinary Share remains a copy.
+
 * Changed requirement: publish without moving (2026-12-09)
 Workspace Share and Emacs Publish must not relocate an author's source or
 attachments by default. A tracked personal note does not implicitly select

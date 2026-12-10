@@ -29,6 +29,19 @@ belongs in rows; a chart and its explanation belong in columns. Two charts can
 sit in columns, but synchronized axes and shared legends are not implemented:
 check them yourself and do not imply comparability that the data lacks.
 
+## Choose the space the evidence needs
+
+| Reading task | Picker / template | Why |
+| --- | --- | --- |
+| Scan short values beside descriptive labels | Status matrix / `status-matrix` | The widest label can use space the status cells do not need. |
+| Read the interpretation before inspecting the exhibit | Interpretation beside evidence / `evidence-right` | A 35/65 split keeps the exhibit wide without changing reading order. |
+| Inspect a result before discussing what it means | Exhibit then interpretation / `exhibit-sequence` | Two authored slides, with room for the visual and its qualifications. |
+
+Wrap a Markdown table in `::: content-table` with a closing `:::` for
+content-based widths on slides. Use `data-table` if you want equal or deliberately
+specified column proportions. These are slide treatments, not a change to the
+reading document. Keep status meanings in words, not colour alone.
+
 ## Grammar, not a template explosion
 
 ```text

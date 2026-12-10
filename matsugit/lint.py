@@ -118,6 +118,8 @@ def rendered(directory):
                 for code in ('overflow','overlap','broken'):
                     if result[code]:
                         findings.append(dict(code=code,slide=result['title'],message='Rendered '+code+' detected. Inspect the slide; do not hide overflowing content.'))
+                if result.get('readingIssue'):
+                    findings.append(dict(code='readability', slide=result['title'], message=result['readingIssue']))
         finally:
             browser.close()
     return findings

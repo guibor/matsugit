@@ -62,6 +62,28 @@ class CanonicalTests(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), dest.read_bytes())
         self.assertEqual(len(list(self.repo.rglob('source.md'))), 1)
 
+    def test_move_reuses_existing_bundle_without_a_new_page_or_commit(self):
+        publish(self.settings, confirmed=True)
+        dest = self.source.resolve()
+        second = self.root / 'second'
+        second.mkdir()
+        original = second / self.source.name
+        original.write_bytes(dest.read_bytes())
+        asset = second / 'image.svg'
+        asset.write_bytes((dest.parent / 'image.svg').read_bytes())
+        before = git(self.remote, 'rev-parse', 'main')
+        settings = dict(self.settings, source=original)
+        original.write_text('## A different local version\n')
+        with self.assertRaisesRegex(Error, 'Compare'):
+            targets.plan(settings)
+        self.assertFalse(original.is_symlink())
+        original.write_bytes(dest.read_bytes())
+        self.assertEqual(publish(settings, confirmed=True), before)
+        self.assertTrue(original.samefile(dest))
+        self.assertTrue(asset.samefile(dest.parent / 'image.svg'))
+        dest.write_text('## One editable file\n')
+        self.assertEqual(original.read_text(), dest.read_text())
+
     def test_org_adoption_is_not_conversion(self):
         source = self.notes / 'deck.org'
         source.write_text('#+title: Caf\u00e9\n\n* Evidence\n[[file:image.svg]]\n')
@@ -112,6 +134,15 @@ class CanonicalTests(unittest.TestCase):
         self.assertEqual(git(self.remote, 'show', 'main:topics/team/Deck.md'), '## Plain')
 
     def test_collision_traversal_symlink_and_changed_plan_refused(self):
+        (self.repo / 'scripts').mkdir()
+        (self.repo / 'scripts/build_pages.py').touch()
+        occupied = self.repo / 'topics/team/Deck.md'
+        occupied.parent.mkdir(parents=True)
+        occupied.write_text('A different document already lives here.')
+        with self.assertRaisesRegex(Error, 'overwrite'):
+            targets.plan(dict(self.settings, ci_layout='topics', source_dir='topics/team'))
+        self.assertFalse((occupied.parent / self.settings['slug']).exists())
+        self.assertFalse(self.source.is_symlink())
         for path in ('../escape.md', '.git/config'):
             with self.assertRaises(Error): adopt.plan(self.source, self.repo, path)
         existing = self.repo / 'existing.md'; existing.write_text('Do not overwrite')

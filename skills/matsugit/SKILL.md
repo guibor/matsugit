@@ -19,6 +19,15 @@ Use Markdown for meaning, a small set of recipes for composition, and a theme
 for presentation. Do not change the renderer or an existing theme just to fit
 one slide.
 
+For slide work, choose the exhibit before choosing its frame. For long row labels
+and short status values use **Status matrix**; for comparing paragraphs use an
+ordinary comparison table. Put a short interpretation beside wide evidence, or
+use **Exhibit then interpretation** when the audience must first read a chart.
+Render the changed slides with the requested theme. Inspect actual heading wraps,
+axis labels, and whether figures stay inside their regions. Fix the source and
+recheck those slides. Do not claim a visual check if only the parser ran.
+Do not split existing slides without agreement or impose slide rules on a document.
+
 The authored Markdown file is the single source of truth for both slides and
 the reading document. Edit that file or its workspace draft, not generated
 HTML or QMD. Rendering never rewrites it or silently splits crowded content.
