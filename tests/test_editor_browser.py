@@ -31,7 +31,7 @@ class BrowserTests(unittest.TestCase):
         cls.playwright.stop()
 
     @contextmanager
-    def session(self, source=SOURCE, extension='.md'):
+    def session(self, source=SOURCE, extension='.md', expected='Ready'):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             input_path, output = directory / ('table'+extension), directory / ('result'+extension)
@@ -47,8 +47,7 @@ class BrowserTests(unittest.TestCase):
                 event = json.loads(line)
                 page = self.browser.new_page(viewport={'width': 1440, 'height': 960})
                 page.goto(event['url'])
-                self.expect(page.locator('#status')).to_have_text(re.compile('^(Ready|Unavailable)$'))
-                self.assertEqual(page.locator('#status').inner_text(), 'Ready', page.locator('#error').inner_text() + '\n' + page.evaluate('window.matsugitEditor?.getHTML() || "No editor"'))
+                self.expect(page.locator('#status')).to_have_text(expected)
                 yield page, process, output, event['url']
             finally:
                 if page:
@@ -122,6 +121,53 @@ class BrowserTests(unittest.TestCase):
             page.get_by_role('button', name='Cancel', exact=True).click()
             self.assertEqual(process.wait(timeout=10), 2)
             self.assertFalse(output.exists())
+
+    def test_raw_repair_keeps_extra_cells_and_never_commits_invalid_source(self):
+        raw = '| A | B |\n| one | two | keep me |\n'
+        with self.session(raw, expected='Source review needed') as (page, process, output, _url):
+            field = page.get_by_role('textbox', name='Markdown table')
+            self.expect(field).to_have_value(raw)
+            page.locator('#save-raw').click()
+            self.expect(page.locator('#raw-message')).to_contain_text('uneven')
+            self.expect(field).to_have_value(raw)
+            self.assertFalse(output.exists())
+            page.locator('#repair').click()
+            self.expect(page.locator('#raw-message')).to_contain_text('Rows repaired')
+            repaired = field.input_value()
+            self.assertIn('| one | two | keep me |', repaired)
+            page.locator('#save-raw').click()
+            self.assertEqual(process.wait(timeout=10), 0)
+            self.assertEqual(output.read_text(), repaired)
+
+    def test_direct_axis_controls_and_visual_return(self):
+        with self.session('| A |\n| --- |\n| B |\n') as (page, process, output, _url):
+            page.locator('.tiptap td').click()
+            self.expect(page.get_by_label('Remove column', exact=True)).to_be_disabled()
+            for label in ('Add column right', 'Remove column', 'Add row below', 'Remove row'):
+                page.get_by_role('button', name=label, exact=True).click()
+            self.expect(page.locator('.tiptap tr')).to_have_count(2)
+            page.get_by_role('button', name='Save and Return', exact=True).click()
+            self.assertEqual(process.wait(timeout=10), 0)
+            self.assertIn('A', output.read_text())
+            self.assertIn('B', output.read_text())
+
+    def test_failed_visual_save_can_be_fixed_without_losing_new_body_text(self):
+        with self.session('| Heading |\n| --- |\n| original |\n') as (page, process, output, _url):
+            page.evaluate("""window.matsugitEditor.commands.setContent(
+                '<table><tr><th></th></tr><tr><td>new body</td></tr></table>')""")
+            page.locator('#save').click()
+            self.expect(page.locator('#raw-dialog')).to_be_visible()
+            field = page.get_by_role('textbox', name='Markdown table')
+            self.assertIn('new body', field.input_value())
+            self.assertFalse(output.exists())
+            value = field.input_value().splitlines()
+            value[0] = '| Restored header |'
+            field.fill('\n'.join(value))
+            page.locator('#save-raw').click()
+            self.assertEqual(process.wait(timeout=10), 0)
+            self.assertIn('new body', output.read_text())
+            self.assertIn('Restored header', output.read_text())
+            self.assertTrue(output.read_text().endswith('\n'))
 
     def test_api_rejects_cross_origin_bad_token_bad_host_and_active_html(self):
         with self.session() as (page, _process, _output, url):

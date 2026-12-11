@@ -559,7 +559,19 @@ matsugit edit-table table.md --output edited-table.md
 The input must contain exactly one Markdown or Org table; output must not already
 exist. A local browser window opens with a Tiptap/ProseMirror table editor.
 Save writes the selected output and exits; Cancel exits 2 without creating it.
-Edits checkpoint locally after a short pause and on leaving the tab; checkpoints
+Select a cell, then use + or - in the Rows or Columns group. Use its menu
+to insert on the other side. Select adjacent cells to merge; select a merged
+cell to split it. Undo and Redo apply to the visual edits.
+
+For Markdown, use =Edit Markdown= to review and edit the table as text. If
+visual import is not lossless, the editor opens this view on the original
+source. =Repair rows= can insert a missing separator and pad shorter rows in
+simple pipe tables. It does not truncate longer rows. Review the result before
+choosing =Save Markdown and Return=. Unsupported syntax remains editable;
+=Download draft= keeps a text copy even when validation refuses to save.
+Source-review edits are not checkpointed.
+
+Visual edits checkpoint locally after a short pause and on leaving the tab; checkpoints
 do not modify the source or create the output. Reopen the same URL to recover
 the latest acknowledged draft. The new tab owns the session; old tabs become
 read-only and cannot overwrite it. Save/Cancel ends the session, even if the

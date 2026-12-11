@@ -9,13 +9,18 @@
 </head>
 <body>
   <header><div><strong>matsugit</strong><span class="divider">/</span><span id="name">Table</span></div>
-    <div class="commands"><button id="cancel">Cancel</button><button id="save" class="primary">Save and Return</button></div>
+    <div class="commands"><button id="edit-source" hidden>Edit Markdown</button><button id="cancel">Cancel</button><button id="save" class="primary" disabled>Save and Return</button></div>
   </header>
   <div id="toolbar" role="toolbar" aria-label="Table editing"></div>
   <main><div id="editor" aria-label="Table editor"></div>
     <section id="source-panel" hidden><h2>Table source</h2><pre id="source"></pre></section>
   </main>
   <footer><span id="status" role="status">Opening</span><span id="dimensions"></span></footer>
+  <dialog id="raw-dialog" aria-labelledby="raw-title"><h2 id="raw-title">Edit Markdown</h2>
+    <p id="raw-message" role="status"></p><textarea id="raw" aria-label="Markdown table" spellcheck="false"></textarea>
+    <div class="commands"><button id="repair">Repair rows</button><button id="download">Download draft</button><button id="download-visual" hidden>Download visual draft as text</button>
+      <button id="back">Back</button><button id="save-raw" class="primary">Save Markdown and Return</button></div>
+  </dialog>
   <dialog id="link-dialog"><form method="dialog"><label for="link-url">Link URL</label><input id="link-url" type="text" autocomplete="off"><div class="commands"><button value="cancel">Cancel</button><button value="apply" class="primary">Apply</button></div></form></dialog>
   <div id="error" role="alert" hidden></div>
 </body>
