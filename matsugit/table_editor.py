@@ -115,6 +115,30 @@ class TableHTML(HTMLParser):
     handle_startendtag = handle_starttag
 
 
+def pipe_repair(source):
+    """Suggest a rectangular table without dropping or interpreting cell text."""
+    lines = source.strip().splitlines()
+    if not lines or not all('|' in s and len(s.strip()) >= 2 for s in lines):
+        return None
+    # Code spans can contain literal pipes. Leave those to the source editor.
+    if any('`' in s or '\\\\' in s or s.strip().endswith('\\|') for s in lines):
+        return None
+    cells = [re.split(r'(?<!\\)\|', s.strip().removeprefix('|').removesuffix('|'))
+             for s in lines]
+    width = max(map(len, cells))
+    divider = len(cells) > 1 and all(re.fullmatch(r':?-+:?', c.strip()) for c in cells[1])
+    if not divider and not all(s.strip().startswith('|') and s.strip().endswith('|') for s in lines):
+        return None  # Prose with pipes is not enough evidence to invent a header.
+    if divider and all(len(row) == width for row in cells):
+        return None
+    if width * (len(cells) + int(not divider)) > 4000:
+        raise Error('Table repair exceeds the cell limit')
+    if not divider:
+        cells.insert(1, [])
+    return ''.join('|' + '|'.join(row + ([' --- '] if i == 1 else [' ']) * (width - len(row)))
+                   + '|\n' for i, row in enumerate(cells))
+
+
 class TableDocument:
     def __init__(self, source, command=None, fmt='markdown'):
         if len(source.encode("utf-8")) > MAX_BYTES:
@@ -127,6 +151,8 @@ class TableDocument:
             from .source import read
             self.ast = read(source, fmt, self.command)
         elif fmt == 'markdown':
+            if pipe_repair(source) is not None:
+                raise Error('Missing separator or uneven row widths. Review the suggested Markdown repair.')
             self.ast = markdown_table_ast(self.command, source)
         else:
             raise Error('Table format must be markdown or org')
@@ -143,7 +169,7 @@ class TableDocument:
             raise Error('The visual editor cannot preserve this table exactly. Source unchanged; use the source editor.')
         return {'ok': True}
 
-    def serialize(self, html):
+    def serialize(self, html, *, review=False):
         if not isinstance(html, str) or len(html.encode("utf-8")) > MAX_BYTES:
             raise Error("Expected table HTML up to 1 MiB")
         parser = TableHTML()
@@ -166,6 +192,8 @@ class TableDocument:
                 if n["t"] == "LineBreak":
                     n.update(t="RawInline", c=["html", "<br>"])
         text = convert(self.command, json.dumps(ast), "json", writer, "--wrap=auto", "--columns=100").strip() + "\n"
+        if review and self.format == 'markdown':
+            return {'markdown': text}
         reparsed = markdown_table_ast(self.command, text)
         if signature(validate(reparsed)) != expected:
             raise Error("This conversion would change cells or formatting. Nothing was saved.")
@@ -190,6 +218,7 @@ class TableSession:
     """Checkpoints are not commits: only explicit Save produces the output file."""
     def __init__(self, document, source, output):
         self.document = document
+        self.source = source
         self.output = Path(output)
         self.path = self.output.with_name(self.output.name + '.draft.json')
         self.source_hash = hashlib.sha256(source.encode('utf-8')).hexdigest()
@@ -208,7 +237,9 @@ class TableSession:
             data = json.loads(self.path.read_text())
             if not isinstance(data, dict) or data.get('version') != 1 or data.get('source_sha256') != self.source_hash:
                 raise Error('Recovery belongs to a different source table; left untouched')
-            result = document.serialize(data['html'])
+            if self.document is None:
+                self.document = TableDocument(data['markdown'])
+            result = self.document.serialize(data['html'])
             self.draft = dict(data, markdown=result['markdown'])
 
     def open(self, client):
@@ -218,7 +249,8 @@ class TableSession:
         self.seen, self.command = time.monotonic(), None
         self.import_document = (TableDocument(self.draft['markdown'], self.document.command, self.document.format)
                                 if self.draft else self.document)
-        return {'html': self.draft['html'] if self.draft else self.document.html,
+        return {'html': self.draft['html'] if self.draft else getattr(self.document, 'html', ''),
+                'source': self.draft['markdown'] if self.draft else self.source,
                 'recovered': bool(self.draft)}
 
     def owns(self, client):
@@ -251,6 +283,9 @@ class TableSession:
 
     def save(self, html):
         result = self.document.serialize(html)
+        return self.commit(result)
+
+    def commit(self, result):
         fd = os.open(self.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, 'w', encoding='utf-8') as stream:
             stream.write(result['markdown'])
@@ -272,8 +307,16 @@ def serve(source, output, *, open_browser=True, port=0, idle_timeout=900):
         raise Error('Selected table is too large (maximum 1 MiB)')
     fmt = 'org' if Path(source).suffix.lower() == '.org' else 'markdown'
     text = Path(source).read_text(encoding="utf-8")
-    document = TableDocument(text, fmt=fmt)
+    issue = None
+    try:
+        document = TableDocument(text, fmt=fmt)
+    except Error as exc:
+        if fmt != 'markdown':
+            raise
+        document, issue = None, str(exc)
     session = TableSession(document, text, output)
+    if session.draft:
+        document, issue = session.document, None
     token = secrets.token_urlsafe(32)
     state = {"done": False, "saved": False, "last": time.monotonic()}
     origin = None
@@ -322,7 +365,7 @@ def serve(source, output, *, open_browser=True, port=0, idle_timeout=900):
                 return
             if path == "/api/table":
                 state["last"] = time.monotonic()
-                self.reply(200, {"html": session.draft['html'] if session.draft else document.html,
+                self.reply(200, {"html": session.draft['html'] if session.draft else getattr(document, 'html', ''),
                                  "name": Path(source).name})
             elif path == '/api/status':
                 self.reply(200, session.status())
@@ -354,7 +397,8 @@ def serve(source, output, *, open_browser=True, port=0, idle_timeout=900):
                     raise Error('Expected a JSON object')
                 state["last"] = time.monotonic()
                 if self.path == '/api/open':
-                    self.reply(200, dict(session.open(data.get('client')), name=Path(source).name))
+                    self.reply(200, dict(session.open(data.get('client')), name=Path(source).name,
+                                         format=fmt, issue=issue))
                     return
                 if self.path == '/api/control':
                     action = data.get('action')
@@ -377,12 +421,31 @@ def serve(source, output, *, open_browser=True, port=0, idle_timeout=900):
                     return
                 if not self.owner():
                     return
+                if self.path in {'/api/save-source', '/api/repair'}:
+                    raw = data.get('source')
+                    if fmt != 'markdown' or not isinstance(raw, str):
+                        raise Error('Expected Markdown source')
+                    if self.path == '/api/repair':
+                        repaired = pipe_repair(raw)
+                        if repaired is None:
+                            raise Error('No safe automatic repair found. Edit the Markdown directly.')
+                        self.reply(200, {'source': repaired})
+                    else:
+                        TableDocument(raw)
+                        if text.endswith('\n') and not raw.endswith('\n'):
+                            raw += '\n'  # Do not join the next document line to the last cell.
+                        result = session.commit({'markdown': raw, 'format': 'markdown'})
+                        state.update(done=True, saved=True)
+                        self.reply(200, result)
+                    return
+                if document is None and self.path not in {'/api/cancel', '/api/detach'}:
+                    raise Error(issue)
                 if self.path == "/api/cancel":
                     session.path.unlink(missing_ok=True)
                     state["done"] = True
                     self.reply(200, {"cancelled": True})
                 elif self.path in ('/api/draft', '/api/detach'):
-                    if 'html' in data:
+                    if 'html' in data and document is not None:
                         session.checkpoint(data['html'], data.get('revision'))
                         print(json.dumps({'event': 'draft', 'path': str(session.path)}), flush=True)
                     if self.path == '/api/detach':
@@ -390,9 +453,9 @@ def serve(source, output, *, open_browser=True, port=0, idle_timeout=900):
                     self.reply(200, {'checkpointed': session.revision})
                 elif self.path == '/api/check':
                     self.reply(200, session.import_document.check_import(data['html']))
-                elif self.path in {"/api/preview", "/api/save"}:
+                elif self.path in {"/api/preview", "/api/save", "/api/review"}:
                     result = (session.save(data['html']) if self.path == '/api/save'
-                              else document.serialize(data['html']))
+                              else document.serialize(data['html'], review=self.path == '/api/review'))
                     if self.path == "/api/save":
                         state.update(done=True, saved=True)
                     self.reply(200, result)

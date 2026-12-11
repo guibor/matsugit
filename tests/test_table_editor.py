@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from matsugit.core import Error
 from matsugit.converter import converter
-from matsugit.table_editor import TableDocument, TableHTML, TableSession, signature, validate
+from matsugit.table_editor import TableDocument, TableHTML, TableSession, pipe_repair, signature, validate
 
 SIMPLE = "| Name | Value |\n| --- | --- |\n| **Alpha** | 12 |\n"
 MERGED = '<table><tr><th colspan="2">Group</th><th>Total</th></tr><tr><td rowspan="2">North</td><td>Alpha</td><td>12</td></tr><tr><td>Beta</td><td>18</td></tr></table>'
@@ -19,6 +19,14 @@ except Error:
 
 
 class ValidationTests(unittest.TestCase):
+    def test_pipe_repair_is_conservative_and_idempotent(self):
+        raw = 'Name | Topic\n:--- | ---:\nA | B\\|C | extra\n'
+        expected = '|Name | Topic| |\n|:--- | ---:| --- |\n|A | B\\|C | extra|\n'
+        self.assertEqual(pipe_repair(raw), expected)
+        self.assertIsNone(pipe_repair(expected))
+        self.assertIsNone(pipe_repair('Use A | B in prose.'))
+        self.assertIsNone(pipe_repair('| Column |\n| `ambiguous|code` |\n'))
+
     def test_active_html_and_unknown_formatting_are_refused(self):
         for html in ('<script>alert(1)</script>', '<td onclick="bad()">x</td>',
                      '<a href="javascript:bad()">x</a>', '<td style="color:red">x</td>',
