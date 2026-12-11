@@ -25,7 +25,8 @@ export function checkPanel({editor, isOrg, enabled, renderError, format = () => 
   const text = () => editor.state.doc.toString();
   function compute() {
     let found;
-    try { found = checkDeck(text(), isOrg()); }
+    const measured = renderedFindings();
+    try { found = checkDeck(text(), isOrg(), measured); }
     catch (error) { found = [{code: 'check', severity: 'tip', slide: null, title: '', from: null, line: null,
       message: 'The check could not read this document.', how: error.message}]; }
     // The renderer is the authority. Show its message when the check has no
@@ -33,7 +34,6 @@ export function checkPanel({editor, isOrg, enabled, renderError, format = () => 
     found = findingsForFormat(found, format());
     const failure = renderError();
     if (failure && !found.some(item => item.severity === 'problem')) found.unshift(rendererFinding(failure));
-    const measured = renderedFindings();
     // A measured fit problem supersedes the approximate word-count tip.
     found = found.filter(item => item.code !== 'slide-dense' || !measured.some(fit => fit.from === item.from));
     found.push(...measured);
@@ -61,6 +61,39 @@ export function checkPanel({editor, isOrg, enabled, renderError, format = () => 
       control.onclick = run; actions.append(control); return control;
     };
     if (finding.from !== null) button('Show', 'Go to this line', () => show(finding.from));
+    if (finding.splitTable) button('Preview row split', 'Choose where the table continues on a second slide.', () => {
+      if (revision !== text()) { refresh(); return; }
+      const snapshot = revision, plan = finding.splitTable, nl = snapshot.includes('\r\n')?'\r\n':'\n';
+      const lines = snapshot.slice(plan.from,plan.to).split(/\r?\n/);
+      const boundary = document.createElement('select'), preview = document.createElement('div');
+      boundary.setAttribute('aria-label','Split after row');
+      for (let i=1;i<plan.rows;i++) boundary.add(new Option('After row '+i+': '+lines[i+1].split('|')[1].trim(),String(i)));
+      boundary.value=String(Math.ceil(plan.rows/2));
+      function paint() {
+        preview.replaceChildren();
+        const cut=Number(boundary.value);
+        for (const [i, subset] of [lines.slice(2,2+cut),lines.slice(2+cut)].entries()) {
+          const section=document.createElement('details'), label=document.createElement('summary'), table=document.createElement('table');
+          label.textContent='Slide '+(i+1)+': '+subset.length+' rows'; section.append(label,table);
+          for (const line of [lines[0],...subset]) {
+            const row=table.insertRow();
+            for (const cell of line.trim().slice(1,-1).split('|')) row.insertCell().textContent=cell.trim();
+          }
+          preview.append(section);
+        }
+      }
+      actions.classList.add('check-split'); actions.replaceChildren(boundary,preview); boundary.onchange=paint; paint(); boundary.focus();
+      button('Apply split','Only the slides split; Undo restores the draft.',()=>{
+        if (!enabled() || text()!==snapshot) { refresh(); return; }
+        const opener='::: {.content-table split-after="'+boundary.value+'"}';
+        const changes=plan.opener ? {...plan.opener,insert:opener} : [
+          {from:plan.from,insert:(plan.from && !/\n\s*\n$/.test(snapshot.slice(0,plan.from)) ? nl : '')+opener+nl},
+          {from:plan.to,insert:nl+':::'+nl}];
+        editor.dispatch({changes,userEvent:'input',annotations:layoutControl.of(true)});
+        refresh(); feedback.textContent='Slides split. The reading document still has one table.';
+      });
+      button('Cancel','Leave the table unchanged.',refresh);
+    });
     if (finding.fix) button(finding.fix.label, 'Change the draft. Undo restores it; nothing is saved.', () => {
       if (!enabled()) { feedback.textContent = 'Wait for the current operation, then try again.'; return; }
       // Findings carry offsets into the text they were computed from.

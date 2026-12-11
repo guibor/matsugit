@@ -104,7 +104,10 @@ body:not(.reveal-viewport) .rows > .row + .row {
 .reveal .slides .content-table table {
   width:100%; table-layout:auto; font-size:max(20px,.9em);
 }
-.reveal .slides .content-table table > colgroup > col { width:auto !important; }
+.reveal .slides .content-table:not(.ff-prose-matrix .content-table) table > colgroup > col { width:auto !important; }
+.reveal .slides .ff-prose-matrix table { width:100%; table-layout:fixed; }
+.reveal .slides .ff-prose-matrix table :is(th,td) { padding:.25em .45em; vertical-align:top; }
+.reveal .slides .ff-prose-matrix table :is(th,td:first-child) { word-break:normal; overflow-wrap:normal; hyphens:none; }
 .reveal .slides .content-table table :is(th,td) {
   padding:.28em .55em; vertical-align:top; overflow-wrap:break-word; word-break:normal;
 }
@@ -239,3 +242,7 @@ a.ff-callout-number,.reveal .slides a.ff-callout-number {
 :is(main.content, .reveal .slides, .me-content) table thead:has(tr + tr) th[rowspan] {
   vertical-align: middle;
 }
+.hover-note { text-decoration:underline dotted; text-underline-offset:.18em; cursor:help; }
+.hover-note:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.ff-hover-description { position:fixed; z-index:2147483647; box-sizing:border-box; max-width:min(34ch,calc(100vw - 12px)); max-height:45vh; overflow:auto; overflow-wrap:anywhere; white-space:pre-wrap; background:#20232a; color:white; padding:8px 12px; border-radius:4px; font:400 15px/1.4 system-ui,sans-serif; text-align:start; }
+@media print { .ff-hover-description { display:none !important; } .hover-note { text-decoration:none; } }

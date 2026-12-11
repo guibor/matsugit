@@ -126,7 +126,7 @@ def render(settings, output, text, format='document', base=None):
     colours = core.read_json(core.inside(output / 'theme', theme['charts'])) if 'charts' in theme else {}
     display = core.canvas_components(core.evidence_components(core.chart_components(
         core.prepare_diagrams(ast, output, theme, colours, cache), output, colours, cache=cache)), output)
-    target = slides(display) if format == 'slides' else document(display)
+    target = slides(display, text) if format == 'slides' else document(display)
     # A title patch is safe only while its anchor/attributes stay identical.
     # Auto-generated anchors, heading order and document TOCs still rebuild.
     annotated, snapshot = annotate(target, heading_slots=format == 'slides')

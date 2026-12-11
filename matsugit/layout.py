@@ -260,11 +260,77 @@ def presentation_blocks(blocks):
     return visible
 
 
-def slides(ast):
+def matrix_blocks(blocks, source_text=None, *, split=True):
+    """Size and optionally divide simple comparison tables in the slide AST only."""
+    if source_text:
+        if __package__:
+            from .reading_tables import auto_tables
+        else:
+            from reading_tables import auto_tables
+        auto_tables({'blocks': blocks}, source_text)
+    result = []
+    for block in blocks:
+        roles = classes(block)
+        inferred = roles == ['matsugit-auto-columns']
+        wrapped = inferred or 'content-table' in roles
+        children = block['c'][1] if wrapped else [block]
+        if len(children) != 1 or children[0].get('t') != 'Table':
+            result.append(block)
+            continue
+        table = children[0]
+        original = table if inferred else block
+        attrs, _, specs, head, bodies, foot = table['c']
+        if (len(bodies) != 1 or bodies[0][2] or foot[1] or len(head[1]) != 1
+                or not 2 <= len(specs) <= 6):
+            result.append(original)
+            continue
+        rows = bodies[0][3]
+        if not rows or any(len(r[1]) != len(specs) or any(c[2:4] != [1, 1] for c in r[1])
+                           for r in [*head[1], *rows]):
+            result.append(original)
+            continue
+        longest = [max(len(plain(r[1][i][4]).strip()) for r in rows[:100]) for i in range(len(specs))]
+        managed = wrapped or (attrs == ['', [], []] and all(s[1]['t'] == 'ColWidthDefault' for s in specs))
+        if managed and 3 <= len(specs) <= 5 and 8 <= longest[0] <= 96 and max(longest[1:]) >= 42:
+            # Sublinear weights keep a verbose column from taking the canvas.
+            header = [plain(c[4]) for c in head[1][0][1]]
+            weights = [max(10, min(40, len(h)), min(160, size) ** .5 * 3) for h, size in zip(header, longest)]
+            label = min(.34, max(.18, weights[0] / sum(weights)))
+            shares = [label, *((1-label)*w/sum(weights[1:]) for w in weights[1:])]
+            for spec, share in zip(specs, shares):
+                spec[1] = {'t':'ColWidth', 'c':share}
+            original = div(['ff-prose-matrix'], [original])
+        cut = dict(block['c'][0][2]).get('split-after', '') if 'content-table' in roles else ''
+        if split and cut.isascii() and cut.isdecimal() and len(cut) < 5 and 0 < int(cut) < len(rows):
+            def anchored(node):
+                if isinstance(node, dict):
+                    return anchored(node.get('c'))
+                return isinstance(node, list) and ((len(node) == 3 and isinstance(node[0], str)
+                    and bool(node[0]) and isinstance(node[1], list) and isinstance(node[2], list))
+                    or any(anchored(v) for v in node))
+            if not anchored(head):
+                second = deepcopy(original)
+                tail = second
+                while tail['t'] == 'Div':
+                    tail['c'][0][0] = ''
+                    tail = tail['c'][1][0]
+                tail['c'][0][0] = ''
+                tail['c'][1] = [None, []]
+                tail['c'][4][0][0][0] = ''
+                tail['c'][4][0][3] = tail['c'][4][0][3][int(cut):]
+                del rows[int(cut):]
+                result.extend([original, {'t':'HorizontalRule'}, second])
+                continue
+        result.append(original)
+    return result
+
+
+def slides(ast, source_text=None):
     result = deepcopy(ast)
     result['blocks'] = presentation_blocks(result['blocks'])
     meta = result['meta']
     layout = plain(meta.get('slide-layout')) or 'default'
+    result['blocks'] = matrix_blocks(result['blocks'], source_text, split=layout == 'structured')
     if layout == 'default' and not any(key in meta for key in ('slide-section-dividers', 'slide-empty-slides')):
         return cover_policy(result)
     section_dividers = meta.get('slide-section-dividers', {'c':True})['c']

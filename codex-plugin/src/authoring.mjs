@@ -161,22 +161,26 @@ export function authoringExtensions({isOrg, enabled, onError = () => {}, referen
       const prefix = line.text.slice(0, context.pos - line.from);
       const at = headingTarget(context.state,context.pos);
       const slash = !!at || /^\s*\/[-\w]*$/.test(prefix);
-      if (!slash && !context.explicit) return null;
+      const inlineNote = !slash && !isOrg() && /(?:^|\s)(\/hover[-\w]*)$/.exec(prefix);
+      if (!slash && !inlineNote && !context.explicit) return null;
       const outline = parsed(context.state);
       if (outline.literals.some(range => context.pos >= range.from && context.pos <= range.to)
           || outline.blocks.some(block => block.role === 'agent-comment' && context.pos > block.from && context.pos < block.to)) return null;
       const clean = at && context.state.doc.toString();
-      const actions = isOrg() ? [] : at
+      const actions = isOrg() || inlineNote ? [] : at
         ? sectionActions(clean.slice(0,at.removeFrom)+clean.slice(at.removeTo),at.removeFrom)
         : sectionActions(context.state.doc.toString(),context.pos,outline);
-      return {from: at ? at.from : slash ? line.from + prefix.indexOf('/') : context.pos,
+      return {from: at ? at.from : inlineNote ? context.pos-inlineNote[1].length : slash ? line.from + prefix.indexOf('/') : context.pos,
         validFor: /^\/[-\w]*$/,
-        options: Object.entries(recipes).map(([name, recipe]) => ({
+        options: Object.entries(recipes).filter(([name])=>!inlineNote || name==='hover-note').map(([name, recipe]) => ({
           label: '/' + name, detail: recipe.title || recipe.kind, type: 'keyword',
           // Everyday layouts first; aliases and chart variants after them.
           boost: recipe.rank === undefined ? -50 : 40 - recipe.rank,
           info: recipe[isOrg() ? 'org' : 'markdown'],
           apply(view, _completion, from, to) {
+            if (name === 'hover-note' && !isOrg() && !at) {
+              snippet(snippetTemplate(recipe.markdown.trim()))(view,_completion,from,to); view.focus(); return;
+            }
             if (at) { atHeading(view,from,to,name,recipe,_completion); return; }
             const selected = view.state.selection.main;
             const wrapping = !selected.empty && !slash && (name.startsWith('chart-') || name.startsWith('takeaway'));

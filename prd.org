@@ -549,3 +549,7 @@ each sequential chunk on remote connections.
 Document folding never closes the title or its introduction. Marked child
 sections still fold independently. A reviewed Share can update one existing
 page without relocating the authoring file or sharing linked local notes.
+* 2026-12-11: Readable comparisons and optional inline explanations
+Estimate slide column proportions for ordinary comparison tables. Offer an
+author-approved split, not an automatic rewrite of the reading document. Make
+short optional definitions available to mouse, keyboard and touch in HTML.

@@ -554,7 +554,7 @@ def render(settings, output, edit_url=None, *, source_text=None,
     pandoc = settings.get('_preview_pandoc', [settings['quarto'], 'pandoc'])
     if _prepared is None:
         theme = install_theme(settings, output)
-        if source_text is None and 'document' in formats:
+        if source_text is None:
             source_text = bounded_source(settings['source'], None)
         ast = normalize(settings, output, source_text=source_text)
         colours = read_json(inside(output / 'theme', theme['charts'])) if 'charts' in theme else {}
@@ -585,7 +585,7 @@ def render(settings, output, edit_url=None, *, source_text=None,
                                '--standalone', '--wrap=none'], text=json.dumps(math_html(document_ast))), render=True), encoding="utf-8")
         inputs.append('render.qmd')
     if 'slides' in formats:
-        slide_ast = slide_layout(display_ast)
+        slide_ast = slide_layout(display_ast, source_text)
         if _transform:
             slide_ast = _transform(slide_ast, 'slides')
         slide_render_ast = slide_ast

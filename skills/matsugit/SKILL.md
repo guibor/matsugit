@@ -28,6 +28,12 @@ axis labels, and whether figures stay inside their regions. Fix the source and
 recheck those slides. Do not claim a visual check if only the parser ran.
 Do not split existing slides without agreement or impose slide rules on a document.
 
+Use the [visual clinic](references/slide-types.md#visual-clinic) to compare a
+weak slide to its revision. Check one unfamiliar brief from the reader's seat:
+what can they compare in five seconds, and what decision is still unsupported?
+Use a hover note only for optional explanations in HTML, never for a qualification
+needed to interpret a claim.
+
 The authored Markdown file is the single source of truth for both slides and
 the reading document. Edit that file or its workspace draft, not generated
 HTML or QMD. Rendering never rewrites it or silently splits crowded content.

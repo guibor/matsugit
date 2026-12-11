@@ -164,7 +164,31 @@ try:
             assert frame.evaluate('document.documentElement.scrollWidth <= innerWidth')
             frame.locator('#gallery-close').click()
             frame.locator('#check-close').click()
+        # An unrelated synthetic brief exercises the pattern, not the recipe's words.
+        matrix = ('## Choose a lighting rig\n\n| Task | Balcony | Stage |\n|---|---|---|\n' +
+                  '\n'.join('| ' + task + ' | Check the overhead mount before each rehearsal. | ' +
+                            'The lighting technician records the angle and verifies the cable length before opening. |'
+                            for task in ['Instrument clearance', 'Access for focusing', 'Power distribution', 'Backup position']))
+        replace(matrix)
+        frame.locator('#check-status').click()
+        frame.get_by_role('button', name='Preview row split').click()
+        frame.get_by_role('combobox', name='Split after row').select_option('1')
+        assert 'Slide 2: 3 rows' in frame.locator('.check-split').inner_text()
+        frame.get_by_role('button', name='Apply split').click()
+        assert 'split-after="1"' in frame.evaluate(TEXT)
+        frame.locator('#undo').click()
+        assert frame.evaluate(TEXT) == matrix
+        frame.locator('#check-close').click()
         example = '## Summary\n\nEvidence.\n\n## Method\n\nExplanation.'
+        replace(example)
+        frame.evaluate('''() => {const e=matsugitWorkspace.editor, p=e.state.doc.toString().indexOf('Evidence');
+          e.dispatch({selection:{anchor:p,head:p+8}})}''')
+        frame.locator('#insert').click()
+        frame.locator('#gallery-search').fill('hover note')
+        frame.locator('[data-recipe="hover-note"]').click()
+        assert '[Evidence]{.hover-note title="A short explanation."}' in frame.evaluate(TEXT)
+        page.keyboard.type('Shown on demand.')
+        assert '[Evidence]{.hover-note title="Shown on demand."}' in frame.evaluate(TEXT)
         replace(example)
         frame.evaluate('matsugitWorkspace.editor.dispatch({selection:{anchor:21}})')
         frame.locator('#insert').click()

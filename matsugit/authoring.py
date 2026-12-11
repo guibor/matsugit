@@ -313,6 +313,7 @@ TEMPLATES['quote'] = TEMPLATES['quotation']
 
 # Small authoring elements share the renderer's existing syntax, not a new DSL.
 ELEMENTS = {
+    'hover-note': '[Term]{.hover-note title="A short explanation."}\n',
     'canvas': '::: {.canvas src="visual.html" title="Interactive evidence"}\n:::\n',
     'slide': '## Slide title\n### Main claim\n\n- Supporting evidence.\n',
     'section': '# Section title\n',
@@ -370,6 +371,7 @@ CATALOG = {
     'columns-evidence': ('part', 'Wide and narrow columns', 'Evidence wide on the left, its meaning on the right.', 'wide'),
     'rows': ('part', 'Stacked rows', 'Two blocks, one above the other.', 'stack'),
     'table-block': ('part', 'Table', 'A small table to fill in.', 'table'),
+    'hover-note': ('part', 'Hover note', 'Explain a term on hover, focus or tap in HTML.', 'text'),
     'chart-block': ('part', 'Chart from a table', 'Select a table first to turn it into a chart.', 'chart'),
     'region': ('part', 'Sub-heading', 'A small heading with points under it.', 'region'),
     'source': ('part', 'Source line', 'Where the evidence comes from.', 'source'),

@@ -41,7 +41,7 @@ export function snippetTemplate(value, placeholders = true) {
   const escaped = value.replace(/[{}]/g, '\\$&');
   if (!placeholders) return escaped;
   let index = 0;
-  return escaped.replace(/Slide title|Main claim|Section title|(?:First|Second|Third) column|Supporting (?:point|evidence)\.|What the evidence means\.|Key takeaway\.|Presenter notes\.|\bunits\b/g,
+  return escaped.replace(/\bTerm(?=\])|A short explanation\.|Slide title|Main claim|Section title|(?:First|Second|Third) column|Supporting (?:point|evidence)\.|What the evidence means\.|Key takeaway\.|Presenter notes\.|\bunits\b/g,
     label => '${' + (++index) + ':' + label + '}') + (index ? '${0}' : '');
 }
 

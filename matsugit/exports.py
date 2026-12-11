@@ -13,7 +13,7 @@ from urllib.parse import unquote, urlsplit
 import zipfile
 import xml.etree.ElementTree as ET
 
-from .core import Error, install_theme, normalize, render, run, read_json, prepare_diagrams
+from .core import Error, install_theme, normalize, render, run, read_json, prepare_diagrams, bounded_source
 from .layout import presentation_blocks, slides
 from .charts import prepare as charts, style
 from .components import prepare as components
@@ -280,13 +280,14 @@ def export_file(settings, kind, output=None, *, sync_folder=False, reference=Non
         else:
             rendered.mkdir()
             theme = install_theme(settings, rendered)
+            source_text = bounded_source(settings['source'], source_text)
             ast = normalize(settings, rendered, source_text=source_text, editable_source=False, native_tables=True)
             from .canvas import contains
             ast['blocks'] = presentation_blocks(ast['blocks'])
             if contains(ast):
                 raise Error('HTML canvases cannot be embedded in editable PowerPoint. Use HTML/ZIP/PDF, or replace the canvas with an image first')
             palette = read_json(rendered / 'theme' / theme['charts']) if theme.get('charts') else {}
-            ast = slides(components(charts(prepare_diagrams(ast, rendered, theme, palette), rendered, palette)))
+            ast = slides(components(charts(prepare_diagrams(ast, rendered, theme, palette), rendered, palette)), source_text)
             if not ast['meta'].get('slide-title-page', {'c':True})['c']:
                 ast['meta'] = {k:v for k,v in ast['meta'].items() if k not in ('title', 'subtitle')}
             names = []

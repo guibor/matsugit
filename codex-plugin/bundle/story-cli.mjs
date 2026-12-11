@@ -4328,7 +4328,8 @@ var KNOWN = [
   "data-table",
   "quotation",
   "attribution",
-  "collapsible"
+  "collapsible",
+  "content-table"
 ];
 var FOREIGN = /* @__PURE__ */ new Set([
   "incremental",
@@ -4390,7 +4391,7 @@ function orgCheck(source) {
   });
   return findings;
 }
-function checkDeck(source, org = false) {
+function checkDeck(source, org = false, measured = []) {
   if (org) return orgCheck(source);
   const parsed = structure(source, false);
   const lines = [];
@@ -4829,13 +4830,28 @@ function checkDeck(source, org = false) {
       let end = index;
       while (body[end + 1] && body[end + 1].index === body[end].index + 1 && /^\s*\|/.test(body[end + 1].text)) end++;
       const rows = end - index - 1, columns = body[index].text.trim().replace(/^\||\|$/g, "").split("|").length;
-      if (rows > 10 || columns > 6) add(
-        "table-dense",
-        "tip",
-        body[index].from,
-        `This table has ${rows} rows and ${columns} columns, which may be hard to read on a slide.`,
-        "Show fewer rows or columns, or split the table over two slides."
-      );
+      const tableLines = body.slice(index, end + 1);
+      const parent = enclosing(body[index].from);
+      const plainWrap = parent?.role === "content-table" && !parent.parent && parent.open === body[index].index - 1 && parent.close === body[end].index + 1 && /^:{3,}\s*content-table\s*$/.test(lines[parent.open].text);
+      const safe = structured && rows >= 2 && rows <= 500 && columns >= 2 && columns <= 6 && (!parent || plainWrap) && tableLines.every((l) => /^\|.*\|\s*$/.test(l.text) && l.text.trim().split("|").length === columns + 2) && /^\|(?:\s*:?-{3}:?\s*\|)+\s*$/.test(tableLines[1].text) && !/[{^]/.test(body[index].text) && !/^\s*:(?!:)/.test(lines[body[end].index + 1]?.text || "");
+      const fit = measured.some((f) => f.code === "rendered-fit" && f.from === scope.heading.from);
+      if (!parent?.attrs["split-after"] && (rows > 10 || columns > 6 || safe && (fit || tableLines.reduce((n, l) => n + l.text.length, 0) > 600))) {
+        add(
+          "table-dense",
+          "tip",
+          body[index].from,
+          `This table has ${rows} rows and ${columns} columns, which may be hard to read on a slide.`,
+          safe ? "Preview a row split. The reading document keeps one table." : "Inspect the projected table or choose a full-width slide.",
+          void 0,
+          "slides"
+        );
+        if (safe) findings.at(-1).splitTable = {
+          rows,
+          from: body[index].from,
+          to: body[end].from + body[end].text.length,
+          opener: plainWrap ? { from: parent.from, to: parent.from + lines[parent.open].text.length } : null
+        };
+      }
       index = end;
     }
   }

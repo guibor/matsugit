@@ -1,4 +1,8 @@
 # matsugit design
+Slide comparison widths and row cuts are derived in the slide projection, never
+by rewriting a document. Simple tables can split at an explicit body-row
+boundary; complex tables keep their spans. Inline hover notes use standard
+Pandoc spans, native titles without script, and plain text in the HTML tooltip.
 
 A content-table opts into intrinsic widths for status matrices. Balanced data
 tables retain their existing layout. Reading diagnostics inspect the final

@@ -42,6 +42,32 @@ content-based widths on slides. Use `data-table` if you want equal or deliberate
 specified column proportions. These are slide treatments, not a change to the
 reading document. Keep status meanings in words, not colour alone.
 
+## Visual clinic
+
+Render [the station trial](../assets/matrix-clinic.md). Slide 1 is deliberately
+weak: four equally prominent bullets hide both the timing difference and the
+reason not to deploy. Slide 2 puts the two medians on one axis. The next pair
+preserves the same row labels and comparison columns on both slides, while the
+document keeps a single four-row table. The final slide asks for a matched trial,
+not a rollout. Do not attribute the difference to the equipment.
+
+![Before: four competing bullets. After: the same two medians on one scale.](../assets/matrix-clinic.png)
+
+Use the same exercise on a **different brief**. First write down the one question
+each slide answers. Compare two numbers with a common-scale chart; compare
+conditions with a matrix; show an unresolved decision as words, not another
+chart. At presentation size, inspect the longest row label, the shortest header,
+and the bottom of the last row. If the table still cannot fit, use **Check >
+Preview row split** on a top-level pipe table in structured slides. Pick the
+boundary, inspect both row groups, then Apply. The Markdown keeps a single table:
+`::: {.content-table split-after="2"}` splits its slide projection only.
+For grouped headers or merged cells, keep the original table intact.
+
+For an optional definition, use **Add > Hover note** on selected text or type
+`[matched trial]{.hover-note title="Both stations receive the same mix."}`.
+HTML readers can hover, focus or tap; Escape dismisses. PDF and PowerPoint do
+not provide this HTML interaction. Put essential information in visible text.
+
 ## Grammar, not a template explosion
 
 ```text

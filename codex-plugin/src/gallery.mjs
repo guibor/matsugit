@@ -89,7 +89,13 @@ export function gallery({editor, recipes, isOrg, enabled, reveal, notice, format
     let change;
     try {
       const wrap = name === 'chart-block' ? 'chart-barh' : recipe.group === 'part' && name.startsWith('chart-') ? name : name === 'takeaway' ? 'takeaway' : null;
-      if (name === 'collapsible' && !org && !selection.empty)
+      if (name === 'hover-note' && !org) {
+        const term = selection.empty ? 'Term' : editor.state.sliceDoc(selection.from,selection.to);
+        if (/[\r\n\[\]]/.test(term)) throw Error('Select one phrase without brackets for a hover note.');
+        const insert = '[' + term + ']{.hover-note title="A short explanation."}';
+        const from = selection.from + insert.indexOf('A short explanation.');
+        change = {from:selection.from,to:selection.to,insert,placeholders:false,select:{from,to:from+20}};
+      } else if (name === 'collapsible' && !org && !selection.empty)
         change=collapseSelection(editor.state.doc.toString(),selection.from,selection.to);
       else if (wrap && !selection.empty && (wrap === 'takeaway' || tableSelected()))
         change = {from: selection.from, to: selection.to, insert: wrapElement(wrap, editor.state.sliceDoc(selection.from, selection.to), org), placeholders: false};
