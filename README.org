@@ -70,6 +70,14 @@ the line, explains the problem without jargon, and offers =Show=, a one-click
 fix where one is safe, and =Ask AI=. If a mistake stops the preview, a banner
 says why and the preview is marked as the last version that worked.
 
+** Connect claims to evidence
+
+Select prose and choose =Explain= to attach a definition and optionally a
+supporting section. In either HTML view, open the supporting evidence in place
+or follow the link and use Back. Find searches the file and its glossary.
+In Slides, =Check > Compare layouts= previews alternative treatments for the
+current heading. Only Apply changes the draft. See [[file:skills/matsugit/assets/evidence.md][an editable example]].
+
 ** Shape the story before the slides
 
 [[file:docs/images/workspace/story-overview.png]]

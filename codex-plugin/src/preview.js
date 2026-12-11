@@ -52,6 +52,7 @@ export function applyChanges(document, changes) {
       range.deleteContents(); range.insertNode(content);
     }
   }
+  for (const slide of slides) document.defaultView?.matsugitProject?.(slide);
   return slides;
 }
 
@@ -269,6 +270,21 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
         }
         const indices = slide ? Reveal.getIndices(slide) : position;
         Reveal.slide(indices.h || 0, indices.v || 0);
+        if (position.variant) {
+          const current=Reveal.getCurrentSlide();
+          current.classList.remove(...position.variants);
+          if (position.variant !== 'standard') current.classList.add(position.variant);
+          window.matsugitProject?.(current);
+          Reveal.layout();
+          document.fonts.ready.then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+            const check=window.matsugitFit?.fitSlide(current);
+            const selector={'ff-details':'.ff-expand','ff-simplify':'.ff-expand',
+              'ff-recompose':':is(.ff-body,.me-body)>:is(ul,ol)>li:nth-child(3)',
+              'ff-differences':'.ff-diff-row','ff-compact-table':'table'}[position.variant];
+            post({layoutReport:{available:!!slide && (!selector || !!current.querySelector(selector)),
+              overflow:check?.overflow || check?.overlap}});
+          })));
+        }
         document.documentElement.classList.remove('matsugit-positioning');
         post({matsugitReady: true, base});
       };
@@ -308,6 +324,7 @@ export function previewHtml(html, format, position, token = '', base = null) {
       parsed.documentElement.classList.add('matsugit-positioning');
       quiet.textContent += '.matsugit-positioning .reveal .slides{opacity:0}';
     }
+    if (position.variant) quiet.textContent+='.ff-reader-tools,.reveal .controls{display:none!important}';
     parsed.head.append(quiet);
   }
   const bridge = parsed.createElement('script');

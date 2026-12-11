@@ -18,7 +18,7 @@ function prose(text) {
   return fragment;
 }
 
-export function checkPanel({editor, isOrg, enabled, renderError, format = () => 'slides', renderedFindings = () => [], show, askAgent, toggled = () => {}, changed = () => {}}) {
+export function checkPanel({editor, isOrg, enabled, renderError, format = () => 'slides', renderedFindings = () => [], show, compare, askAgent, toggled = () => {}, changed = () => {}}) {
   const chip = $('check-status'), panel = $('check-panel'), list = $('check-list'), feedback = $('check-feedback');
   let findings = [], timer, revision = null;
   $('check-close').append(createElement(X));
@@ -61,6 +61,8 @@ export function checkPanel({editor, isOrg, enabled, renderError, format = () => 
       control.onclick = run; actions.append(control); return control;
     };
     if (finding.from !== null) button('Show', 'Go to this line', () => show(finding.from));
+    if (compare && !isOrg() && format()==='slides' && ['rendered-fit','table-dense','slide-dense'].includes(finding.code))
+      button('Compare slide layouts','Preview alternatives before making a change',()=>compare(finding.from));
     if (finding.splitTable) button('Preview row split', 'Choose where the table continues on a second slide.', () => {
       if (revision !== text()) { refresh(); return; }
       const snapshot = revision, plan = finding.splitTable, nl = snapshot.includes('\r\n')?'\r\n':'\n';
@@ -119,6 +121,7 @@ export function checkPanel({editor, isOrg, enabled, renderError, format = () => 
     $('check-icon').replaceChildren(createElement(summary.problems ? TriangleAlert : summary.tips ? Lightbulb : CircleCheck));
     $('check-label').textContent = !findings.length ? 'Check draft' : summary.label;
     const documentMode = format() === 'document';
+    $('compare-layouts').hidden = documentMode || isOrg() || !compare;
     panel.setAttribute('aria-label', documentMode ? 'Document check' : 'Slide check');
     chip.title = summary.problems ? 'Open issues for this view.' : summary.tips ? 'Open suggestions for this view.' : documentMode ? 'No document problems found' : 'No problems found in the slide structure';
     $('check-summary').textContent = !findings.length ? documentMode ? 'No document structure problems found.' : 'No slide structure problems found. Fit is checked as each slide appears.'
@@ -133,6 +136,7 @@ export function checkPanel({editor, isOrg, enabled, renderError, format = () => 
     editor.requestMeasure(); toggled();
   }
   chip.onclick = () => toggle();
+  $('compare-layouts').onclick = ()=>compare(editor.state.selection.main.head);
   $('check-close').onclick = () => { toggle(false); chip.focus(); };
   refresh();
   return {

@@ -555,6 +555,22 @@ footer{justify-content:flex-end}
 .selection-tools{display:flex;gap:2px;padding:3px}
 .selection-tools button{display:grid;place-items:center;width:30px;height:28px;padding:3px}
 .selection-tools svg{width:16px;height:16px}
+.selection-tools{max-width:calc(100vw - 16px);flex-wrap:wrap}
+.reading-tools{width:min(385px,calc(100vw - 16px));max-height:88dvh;box-sizing:border-box;background:var(--bg);color:var(--fg);padding:14px;border:1px solid var(--border);border-radius:7px;box-shadow:0 12px 40px #0002;overflow:auto}
+.reading-tools::backdrop{background:#10142628}
+.reading-tools>div:first-child,.reading-tools footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.reading-tools footer{margin-top:12px;justify-content:flex-end}
+.reading-tools blockquote{margin:10px 0;border-left:2px solid var(--accent);padding:3px 10px;max-height:4em;overflow:auto}
+.reading-tools :is(input,select,textarea){display:block;box-sizing:border-box;width:100%;margin-top:8px;padding:8px;color:inherit;background:var(--bg);border:1px solid var(--border);border-radius:4px;font:inherit}
+.reading-tools p:empty{display:none}
+.reading-tools footer button:last-child{color:white;background:var(--accent)}
+.reading-tools.layout-compare{width:min(1080px,96vw)}
+.layout-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,406px),1fr));gap:16px;margin-top:10px}
+.layout-options section{min-width:0}
+.layout-options button:not(:disabled){background:var(--muted-bg);color:var(--accent)}
+.layout-options button:not(:disabled):hover{box-shadow:inset 0 0 0 1px var(--accent)}
+.layout-options iframe{box-sizing:border-box;display:block;width:100%;aspect-ratio:16/9;min-height:0;height:auto;border:1px solid var(--border);margin-bottom:5px;pointer-events:none;background:white}
+.layout-options small{margin-left:8px;color:var(--muted)}
 .ff-rename-heading{display:inline-flex;vertical-align:middle;margin-inline-start:6px;padding:2px 4px;color:var(--muted);background:transparent;border:0}
 .ff-rename-heading svg{width:13px;height:13px}
 .ff-option-placeholder{text-decoration:underline dotted var(--muted);text-underline-offset:3px;cursor:text}

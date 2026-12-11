@@ -553,3 +553,10 @@ page without relocating the authoring file or sharing linked local notes.
 Estimate slide column proportions for ordinary comparison tables. Offer an
 author-approved split, not an automatic rewrite of the reading document. Make
 short optional definitions available to mouse, keyboard and touch in HTML.
+
+* 2026-12-11 Changed requirement: interactive evidence and composition
+The author can attach context to a selection without maintaining duplicate
+slides. Both HTML views offer evidence, search, glossary and return navigation.
+An author can compare read-only slide variants, explicitly choose one and
+undo it. The reading table stays intact. The authoring workflow includes
+actual image review, revision and recheck, not just structure checks.

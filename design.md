@@ -588,3 +588,11 @@ document discards this temporary base.
 Document reading styles distinguish the Quarto title block from authored H1
 sections by role, including in print. Untitled documents retain their normal
 heading scale; heading levels and anchors are not rewritten for styling.
+
+## 2026-12-11: evidence and alternate layouts
+
+Body links point to exported section IDs. Reader overlays use the current
+output only; search excludes presenter notes. Slide comparison loads sandboxed
+projections of the current render. The chosen heading class is one guarded
+editor transaction. No candidate mutates the file, theme or other headings.
+Visual lint can capture a private review set for the author's second pass.

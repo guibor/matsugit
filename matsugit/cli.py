@@ -95,6 +95,7 @@ def main(argv=None):
     lint.add_argument('--json', action='store_true')
     lint.add_argument('--strict', action='store_true', help='Exit 2 if any warning is found')
     lint.add_argument('--rendered', type=Path, help='Also inspect an existing local render using Playwright (network blocked)')
+    lint.add_argument('--review-dir', type=Path, help='With --rendered, save one local PNG per slide in a new directory for visual review')
     editor = commands.add_parser("edit-table", help="Edit one Markdown or Org table in a local browser window")
     editor.add_argument("source", type=Path)
     editor.add_argument("--output", required=True, type=Path)
@@ -220,8 +221,10 @@ def main(argv=None):
             from .lint import check, rendered
             settings = config(args.source, vars(args))
             findings = check(args.source, settings['quarto'])
+            if args.review_dir and not args.rendered:
+                raise ValueError('--review-dir requires --rendered')
             if args.rendered:
-                findings.extend(rendered(args.rendered))
+                findings.extend(rendered(args.rendered,review_dir=args.review_dir))
             print(json.dumps(findings, indent=2) if args.json else
                   '\n'.join(f"{f['code']}: {f['slide']}: {f['message']}" for f in findings)
                   or 'No structural warnings. Visual review is still required.')

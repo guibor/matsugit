@@ -34,6 +34,20 @@ what can they compare in five seconds, and what decision is still unsupported?
 Use a hover note only for optional explanations in HTML, never for a qualification
 needed to interpret a claim.
 
+**Visual review is part of delivery.** For slide creation and revisions, render
+locally. With Playwright available, run `matsugit lint FILE --rendered OUTPUT
+--review-dir NEW_PRIVATE_DIRECTORY` (use a fresh directory for each pass).
+Open every affected PNG. Check what the eye sees first, hierarchy of title
+and claim, legibility of the smallest label, whether the exhibit proves the
+point, competing visuals, and the action or takeaway. A clean report is not
+a visual verdict. Revise within the brief, render again, inspect the changed
+slides and report any unresolved problems. If capture is unavailable, inspect
+the real HTML with a browser or disclose exactly what remains unchecked.
+Keep private captures out of Git and shared output. Never hide a caveat or
+alter a fact to improve fit. For interactive explanations and comparison
+controls see [the evidence example](assets/evidence.md) and
+[reading interactions](references/slide-types.md#reading-interactions).
+
 The authored Markdown file is the single source of truth for both slides and
 the reading document. Edit that file or its workspace draft, not generated
 HTML or QMD. Rendering never rewrites it or silently splits crowded content.

@@ -3,7 +3,7 @@ import {Decoration, EditorView, ViewPlugin, WidgetType, keymap, showTooltip} fro
 import {editableHeading, formatProse, headingText} from './prose-edit.mjs';
 import {syntaxTree} from '@codemirror/language';
 import {parser, GFM} from '@lezer/markdown';
-import {createElement, Bold, Italic, Link, Pencil, Ellipsis} from 'lucide';
+import {createElement, Bold, Italic, Link, Pencil, Ellipsis, BookOpen, MessageSquarePlus, Sparkles, ExternalLink} from 'lucide';
 import {structure} from './structure.mjs';
 import {columnGroups} from './column-targets.mjs';
 import {layoutControl, layoutEditAllowed} from './layout-edit.mjs';
@@ -302,9 +302,9 @@ export function visualExtensions(actions) {
   });
   const selectionTools = showTooltip.computeN([field, 'selection'], state => {
     const {from,to,empty} = state.selection.main;
-    if (empty || !state.field(field).enabled || state.readOnly || state.selection.ranges.length !== 1) return [];
+    if (empty || actions.isOrg() || state.readOnly || state.selection.ranges.length !== 1) return [];
     const selected = state.sliceDoc(from,to);
-    if (!selected.trim() || /[\n\[\]*_`{}<>\\|]/.test(selected)) return [];
+    if (!selected.trim() || /[\n\[\]*`{}<>\\|]/.test(selected)) return [];
     const tree = syntaxTree(state), paragraph = tree.resolveInner(from,1);
     if (paragraph.name !== 'Paragraph' || paragraph.to < to ||
         tree.resolveInner(to,-1).from !== paragraph.from ||
@@ -313,7 +313,9 @@ export function visualExtensions(actions) {
     return [{pos:from,end:to,above:true,create:view => {
       const dom = document.createElement('div'); dom.className = 'selection-tools';
       dom.setAttribute('role','toolbar'); dom.setAttribute('aria-label','Selected text');
-      for (const [title, icon, mark] of [['Bold', Bold, '**'], ['Italic', Italic, '*'], ['Link to heading', Link, null]]) {
+      for (const [title, icon, mark, action] of [['Bold', Bold, '**'], ['Italic', Italic, '*'],
+        ['Link to web page', ExternalLink,null,'link'], ['Explain',BookOpen,null,'explain'],
+        ['Link to heading', Link, null], ['Comment',MessageSquarePlus,null,'comment'], ['Ask AI',Sparkles,null,'ask']]) {
         const button = document.createElement('button'); button.type='button'; button.title=title;
         if (mark) {
           const key = mark==='**'?'B':'I';
@@ -325,6 +327,7 @@ export function visualExtensions(actions) {
         button.onclick=()=>{
           if (!actions.enabled() || view.state.doc !== state.doc ||
               !view.state.selection.eq(state.selection)) return;
+          if (action) { actions.phrase?.(action,{from,to,label:selected}); return; }
           if (!mark) { actions.linkHeading?.({from,to,label:selected}); return; }
           formatProse(view,mark);
           view.focus();

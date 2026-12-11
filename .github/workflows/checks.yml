@@ -63,6 +63,9 @@ jobs:
         run: |
           python3 codex-plugin/tests/document-fold-browser.py
           python3 codex-plugin/tests/document-fold-export-browser.py
+          python3 codex-plugin/tests/evidence-browser.py
+          python3 codex-plugin/tests/reading-tools-browser.py
+          MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/reading-tools-browser.py
           python3 codex-plugin/tests/share-browser.py
           MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/share-browser.py
           python3 codex-plugin/tests/check-browser.py

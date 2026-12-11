@@ -23,6 +23,7 @@ import {checkPanel} from './check-panel.mjs';
 import {rendererFinding, setupProblem} from './check.mjs';
 import {createElement, SlidersHorizontal, Ellipsis, FileText, FolderOpen, Save, Download, Undo2, Redo2, RefreshCw, PanelsTopLeft, Plus, History, RotateCcw, Trash2, X, Braces, Presentation, ChevronLeft, ChevronRight, ArrowLeft, Minimize2, Maximize2, Copy, Table2, Check, LoaderCircle, GitCompareArrows} from 'lucide';
 import {previewHtml, patchedHtml} from './preview.js';
+import {phraseAction, compareLayouts} from './reading-tools.mjs';
 import {slidePeek} from './slide-peek.mjs';
 import {structure, headingTargets} from './structure.mjs';
 import {presentationHeadings} from './section-actions.mjs';
@@ -169,6 +170,8 @@ const editor = new EditorView({parent: $('editor'), extensions: [draftSearch, se
     reference:(from,to)=>layouts.open({from,to})}),
   visualExtensions({isOrg:()=>state.name.toLowerCase().endsWith('.org'), enabled:()=>!demo&&!state.loading, onError:notice,
     linkHeading:range=>layouts.open(range),
+    phrase:(action,range)=>phraseAction({editor,action,range,enabled:editing,notice,
+      ask:(node,prompt)=>agentSlide.open(node,prompt)}),
     open:(range,placement)=>tables.open(range,null,placement),preview:source=>tables.preview(source),detach:root=>tables.detach(root)}),
   keymap.of([{key:'Alt-.',run:()=>{tables.atSelection();return true;}}]),
   outlineKeys(() => state.name.toLowerCase().endsWith('.org')),
@@ -309,6 +312,8 @@ const rail = slideRail({root: $('slide-rail'), text: () => editor.state.doc.toSt
   }});
 railMoved = rail.moved;
 check = checkPanel({editor, isOrg, enabled: editing, format: () => state.format, renderError: () => state.renderError,
+  compare:from=>compareLayouts({editor,from,enabled:editing,notice,
+    html:state.revisions.slides===state.revision ? state.rendered?.slides : null}),
   renderedFindings: () => state.revisions.slides === state.revision && fitBase === state.bases.slides ? [...fitFindings.values()] : [],
   show: showSource, toggled: paintNotice, changed: list => rail.findings(list),
   askAgent: (slide, suggestion) => agentSlide.open(slide, suggestion)});

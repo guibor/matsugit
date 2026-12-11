@@ -68,6 +68,27 @@ For an optional definition, use **Add > Hover note** on selected text or type
 HTML readers can hover, focus or tap; Escape dismisses. PDF and PowerPoint do
 not provide this HTML interaction. Put essential information in visible text.
 
+## Reading interactions
+
+Select body text and choose **Explain**. Type a brief definition or choose a
+supporting section as well. The editor adds the destination ID when needed.
+For example, `[39% less time](#method "Seven minutes divided by eighteen."){.evidence}`
+opens the rendered evidence from `## Method {#method}` without leaving the
+current view. The link works without duplicating the method in Markdown.
+The section must be present in the output. A short standalone explanation
+uses the hover-note syntax above. Search or open the glossary with Find.
+Use stable IDs on headings and exhibits that you intend to link to.
+
+For structured Markdown, use **Check > Compare layouts** on a current slide.
+Supported H2 classes are `.tight` (less space), `.ff-recompose` (two-column
+lists), `.ff-simplify` (expandable statements), `.ff-compact-table` (less
+padding), `.ff-differences` (highlight rows whose comparison values differ),
+and `.ff-details` (expandable cells). An expandable statement starts with
+a bold lead, a label followed by a colon, or a short first sentence. Select
+this only for optional detail. The treatment applies to the heading and its
+continuations, not the reading document. Print and noninteractive formats
+retain the full text. Check the intended export before delivery.
+
 ## Grammar, not a template explosion
 
 ```text
