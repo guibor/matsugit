@@ -165,7 +165,8 @@ try:
             frame.locator('#gallery-close').click()
             frame.locator('#check-close').click()
         # An unrelated synthetic brief exercises the pattern, not the recipe's words.
-        matrix = ('## Choose a lighting rig\n\n| Task | Balcony | Stage |\n|---|---|---|\n' +
+        matrix = ('---\nslide-layout: structured\n---\n\n## Choose a lighting rig\n\n'
+                  '| Task | Balcony | Stage |\n|---|---|---|\n' +
                   '\n'.join('| ' + task + ' | Check the overhead mount before each rehearsal. | ' +
                             'The lighting technician records the angle and verifies the cable length before opening. |'
                             for task in ['Instrument clearance', 'Access for focusing', 'Power distribution', 'Backup position']))
