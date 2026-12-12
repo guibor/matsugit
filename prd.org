@@ -1,5 +1,10 @@
 #+title: matsugit product requirements
 
+* Emacs and CI parity (2026-12-12)
+The Emacs insert menu must expose the new slide recipes and the export
+boundary in Markdown and Org. Exercise the standalone package in CI. A top
+level document title remains visible while child sections can fold.
+
 * Changed requirement: inspect before applying (2026-12-12)
 Rank measured slide layouts without silently hiding text. Let the author
 opt into measured recomposition, edit from the slide title, and inspect

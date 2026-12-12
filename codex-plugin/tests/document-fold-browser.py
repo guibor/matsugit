@@ -7,18 +7,21 @@ ROOT = Path(__file__).resolve().parents[2]
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
     page = browser.new_page(viewport={'width': 390, 'height': 844})
-    page.set_content('''<main class="content"><section id="one" class="level1 collapsible"><h1>First section</h1><p>First body</p>
-      <section id="two" class="level2"><h2>Nested section</h2><p id="evidence">Evidence remains</p>
-        <section id="deep" class="level3"><h3>Deeper section</h3><p>Deep evidence</p></section></section></section>
-      <section id="three" class="level1"><h1>Next section</h1><p>Next body</p></section></main>
+    page.set_content('''<main class="content"><section id="brief" class="level1"><h1>Brief</h1><p>Overview</p>
+      <section id="one" class="level2 collapsible"><h2>First section</h2><p>First body</p>
+      <section id="two" class="level3"><h3>Nested section</h3><p id="evidence">Evidence remains</p>
+        <section id="deep" class="level4"><h4>Deeper section</h4><p>Deep evidence</p></section></section></section>
+      <section id="three" class="level2"><h2>Next section</h2><p>Next body</p></section></section></main>
       <a href="#evidence">Evidence link</a>''')
     page.add_style_tag(path=str(ROOT/'matsugit/runtime/document-fold.css'))
     page.add_script_tag(path=str(ROOT/'matsugit/runtime/document-fold.js'))
     assert page.locator('.ff-fold-toggle').count() == 3
-    assert page.locator('#deep > h3 button').get_attribute('aria-expanded') == 'false'
+    assert page.locator('#brief > h1 button').count() == 0
+    assert page.locator('#brief > p').is_visible()
+    assert page.locator('#deep > h4 button').get_attribute('aria-expanded') == 'false'
     assert page.locator('#three button').count() == 0
-    first = page.locator('#one > h1 button')
-    second = page.locator('#two > h2 button')
+    first = page.locator('#one > h2 button')
+    second = page.locator('#two > h3 button')
     assert first.get_attribute('aria-expanded') == 'false'
     assert second.get_attribute('aria-expanded') == 'false'
     assert page.locator('#three p').is_visible()

@@ -312,6 +312,16 @@ Never overwrite existing metadata or silently migrate an existing document."
   (interactive)
   (matsugit-insert-template "canvas"))
 
+(defun matsugit-insert-export-end ()
+  "Keep subsequent working material in the source, outside exported files."
+  (interactive)
+  (matsugit-insert-template "export-end"))
+
+(defun matsugit-insert-collapsible ()
+  "Insert supporting detail that starts closed in reading HTML."
+  (interactive)
+  (matsugit-insert-template "collapsible"))
+
 (defconst matsugit--slash-actions
   '(("slide" . matsugit-insert-slide)
     ("claim" . matsugit-insert-subtitle)
@@ -328,11 +338,21 @@ Never overwrite existing metadata or silently migrate an existing document."
     ("source" . matsugit-insert-source)
     ("table" . matsugit-insert-table)
     ("document-only" . matsugit-insert-document-only)
+    ("collapsible" . matsugit-insert-collapsible)
+    ("export-end" . matsugit-insert-export-end)
     ("break" . matsugit-insert-break)
     ("agent-comment" . matsugit-insert-agent-comment)
     ("cover" . matsugit-insert-cover-slide)
     ("statement" . matsugit-insert-statement-slide)
     ("summary" . matsugit-insert-summary-slide)
+    ("reveal-points" . matsugit-insert-reveal-points-slide)
+    ("compare-rows" . matsugit-insert-compare-rows-slide)
+    ("status-matrix" . matsugit-insert-status-matrix-slide)
+    ("evidence" . matsugit-insert-evidence-slide)
+    ("evidence-right" . matsugit-insert-evidence-right-slide)
+    ("exhibit" . matsugit-insert-exhibit-slide)
+    ("exhibit-sequence" . matsugit-insert-exhibit-sequence-slide)
+    ("assertion" . matsugit-insert-assertion-slide)
     ("okr-summary" . matsugit-insert-okr-summary-slide)
     ("okr-objective" . matsugit-insert-okr-objective-slide)
     ("process" . matsugit-insert-process-slide)

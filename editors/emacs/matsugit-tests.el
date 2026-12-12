@@ -7,6 +7,17 @@
 (require 'matsugit-browser)
 (require 'matsugit-tables)
 
+(ert-deftest matsugit-slash-and-picker-use-the-same-templates ()
+  (dolist (name '("reveal-points" "compare-rows" "status-matrix" "evidence"
+                  "evidence-right" "exhibit" "exhibit-sequence" "assertion"
+                  "collapsible" "export-end"))
+    (should (member name matsugit--recipes))
+    (let (requested)
+      (cl-letf (((symbol-function 'matsugit-insert-template)
+                 (lambda (recipe) (setq requested recipe))))
+        (matsugit--run-slash name))
+      (should (equal name requested)))))
+
 (ert-deftest matsugit-update-indicator-preserves-unsaved-buffer ()
   (let ((source (make-temp-file "matsugit-shared-" nil ".md"))
         (program (make-temp-file "matsugit-update-test-")))

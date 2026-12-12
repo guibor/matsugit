@@ -615,3 +615,8 @@ No compare operation performs a save, push, checkout or merge.
 Reader tools manipulate a sanitized copy. Tables with spans retain the
 original row groups and cannot be sorted. Images use the existing resources.
 The printed document and slide source do not depend on dialog state.
+
+Emacs routes the new slash actions through the same CLI template names
+and source-format conversion as the recipe picker. CI loads the package
+without user configuration or a running editor. Its folding fixture keeps a
+visible top-level title above three independently collapsible levels.

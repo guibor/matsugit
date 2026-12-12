@@ -5,6 +5,14 @@ browser workspace, edit tables, preview, export and publish. The CLI and Story
 bridge remain the rendering and narrative engines used by Codex and Cursor.
 This package does not contain a second renderer.
 
+In authoring mode use =C-c C-/= or a standalone slash. Choose
+=reveal-points=, =compare-rows=, =status-matrix=, =evidence-right= or
+=exhibit-sequence= to insert an editable recipe. Use =collapsible= for
+supporting detail, and =export-end= on its own line before working notes.
+The latter excludes the remaining material from renders, not from Git.
+Use =## Findings {.auto-layout}= in Markdown to allow a measured alternative
+layout on a crowded list or table. No manual slide break is added.
+
 * Install
 
 Requires Emacs 29.1+. Keep the complete matsugit checkout and add its Emacs

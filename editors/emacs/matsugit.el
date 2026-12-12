@@ -55,7 +55,8 @@ If the hosting address is unknown, open the published source instead."
 
 (defconst matsugit--recipes
   '("cover" "statement" "summary" "metrics" "exhibit" "evidence" "table"
-    "okr-summary" "okr-objective"
+    "okr-summary" "okr-objective" "reveal-points" "compare-rows"
+    "status-matrix" "evidence-right" "exhibit-sequence" "export-end"
     "comparison" "process" "d2" "timeline" "quotation" "decision" "chart"
     "implication" "mapping" "annotated" "assertion" "section" "canvas" "collapsible")
   "Theme-independent slide recipes supplied by the shared renderer.")
@@ -295,6 +296,12 @@ cloud account."
 (matsugit--recipe-command "cover")
 (matsugit--recipe-command "statement")
 (matsugit--recipe-command "summary")
+(matsugit--recipe-command "reveal-points")
+(matsugit--recipe-command "compare-rows")
+(matsugit--recipe-command "status-matrix")
+(matsugit--recipe-command "evidence-right")
+(matsugit--recipe-command "exhibit-sequence")
+(matsugit--recipe-command "assertion")
 (matsugit--recipe-command "okr-summary")
 (matsugit--recipe-command "okr-objective")
 (matsugit--recipe-command "metrics")
