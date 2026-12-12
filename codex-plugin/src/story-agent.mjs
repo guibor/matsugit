@@ -1,7 +1,7 @@
 import {createElement, Sparkles, Copy, X} from 'lucide';
 import {storyOutline, storyRequest, prepareStory} from './story-proposal.mjs';
 
-export function storyAgent({snapshot, sender, call, read, apply, notice}) {
+export function storyAgent({snapshot, sender, call, read, apply, notice,compareSnapshots}) {
   const el = id => document.getElementById('story-agent' + (id ? '-'+id : ''));
   const dialog = el('dialog'), prompt = el('prompt'), status = el('status');
   let base, outline, ticket, prepared, busy = false, sent = false, issued = false;
@@ -18,6 +18,9 @@ export function storyAgent({snapshot, sender, call, read, apply, notice}) {
     el('check').disabled = busy || !ticket;
     el('new').disabled = busy;
     el('preview').disabled = busy; el('apply').disabled = busy || !prepared;
+    el('compare').disabled=busy || !prepared;
+    for(const input of el('list').querySelectorAll('input')) input.disabled=busy;
+    el('order').disabled=busy;
   }
   function run(fn) { return async () => {
     if (busy) return;
@@ -29,10 +32,33 @@ export function storyAgent({snapshot, sender, call, read, apply, notice}) {
     prepared = null; el('review').hidden = true;
     const next = prepareStory(base.text, base.org, plan);
     el('reason').textContent = plan.reason;
+    const order=el('order');
+    order.checked=next.review.some((r,i)=>r.original!==i+1);
+    order.parentElement.hidden=!order.checked;
+    const choices=[];
+    function update() {
+      const slides=choices.map(({slide,use,field})=>use?.checked?{slide,title:field.value}:{slide});
+      if(!order.checked) slides.sort((a,b)=>a.slide-b.slide);
+      prepared=null;
+      try {
+        prepared=prepareStory(base.text,base.org,{reason:plan.reason,slides});
+        status.textContent='Selected changes only. Nothing applied.';
+      } catch(error) {status.textContent=error.message;}
+      controls();
+    }
+    order.onchange=update;
     const rows = next.review.map((r,i) => {
       const li = document.createElement('li');
-      li.textContent = (r.original === i+1 ? '' : 'From slide '+r.original+': ') +
-        (r.after === outline[r.original-1].title ? r.after : outline[r.original-1].title+' → '+r.after);
+      const title=outline[r.original-1].title,choice={slide:r.original};choices.push(choice);
+      li.textContent = (r.original === i+1 ? '' : 'From slide '+r.original+': ')+title;
+      if (plan.slides[i].title!==undefined) {
+        const label=document.createElement('label'),use=document.createElement('input'),field=document.createElement('input');
+        use.type='checkbox';use.checked=true;use.setAttribute('aria-label','Use new title for slide '+r.original);
+        field.type='text';field.maxLength=240;field.value=r.after;field.setAttribute('aria-label','New title for slide '+r.original);
+        Object.assign(choice,{use,field});
+        use.onchange=()=>{field.readOnly=!use.checked;update();};field.oninput=update;
+        label.append(use,field);li.append(label);
+      }
       return li;
     });
     el('list').replaceChildren(...rows);
@@ -88,9 +114,18 @@ export function storyAgent({snapshot, sender, call, read, apply, notice}) {
   });
   el('json').oninput = () => { prepared = null; el('review').hidden = true; controls(); };
   el('preview').onclick = run(() => preview(JSON.parse(el('json').value)));
+  el('compare').onclick=run(()=>{
+    if(!prepared) return;
+    let after=base.text;
+    for(const {from,to,insert} of [...prepared.changes].reverse()) after=after.slice(0,from)+insert+after.slice(to);
+    const index=Math.max(0,prepared.review.findIndex(r=>r.before!==r.after));
+    return compareSnapshots({before:base.text,after,labels:['Current draft','Proposal'],indices:[index,index]});
+  });
   el('apply').onclick = run(async () => {
     if (!prepared) return;
+    const chosen=prepared;
     const disk = await read(); check();
+    if(prepared!==chosen) throw Error('Selection changed. Review the proposal again.');
     if (disk.etag !== base.etag || disk.text !== base.saved) throw Error('The saved file changed. Refresh and review it first. Nothing applied.');
     apply(prepared.changes);
     base = null; dialog.close(); notice('Story updated in your draft. Undo reverses the whole proposal.');

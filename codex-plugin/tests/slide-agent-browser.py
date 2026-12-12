@@ -72,6 +72,11 @@ with tempfile.TemporaryDirectory(prefix='matsugit-slide-agent-') as tmp:
                     'slides':[{'slide':2,'title':'Decision first'},{'slide':1}]}))
                 frame.locator('#story-agent-preview').click()
                 frame.locator('#story-agent-apply').wait_for()
+                frame.locator('#story-agent-order').uncheck()
+                frame.locator('#story-agent-list input[type=checkbox]').first.uncheck()
+                assert frame.locator('#story-agent-apply').is_disabled()
+                frame.locator('#story-agent-list input[type=checkbox]').first.check()
+                frame.locator('#story-agent-order').check()
                 assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == source
                 frame.locator('#story-agent-apply').click()
                 wait(frame, '!document.querySelector("#story-agent-dialog").open')

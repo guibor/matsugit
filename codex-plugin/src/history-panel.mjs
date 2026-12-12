@@ -6,8 +6,11 @@ import {slideDiff, wordChanges} from './slide-diff.mjs';
 const reasons = {opened:'Opened file', 'before-save':'Before save', saved:'Saved file', external:'Changed outside matsugit',
   'before-restore':'Before restore', 'agent-edit':'Scoped agent-edit tool', draft:'Workspace draft'};
 
-export function historyPanel({call, scope, snapshot, apply, recover, review, publication}) {
+export function historyPanel({call, scope, snapshot, apply, recover, review, publication,compareSnapshots}) {
+  const compare=document.createElement('button');
+  compare.type='button';compare.textContent='Compare rendered versions';
   const $ = id => document.getElementById(id), dialog = $('history-dialog');
+  $('history-preview').prepend(compare);
   let generation = 0, selected, current, owner, openedSequence, busy = false;
   const sameDocument = () => {
     if (snapshot().sequence !== openedSequence) throw Error('The document changed. Close Changes and reopen it for the current file.');
@@ -29,13 +32,21 @@ export function historyPanel({call, scope, snapshot, apply, recover, review, pub
   };
   async function select(item, request) {
     if (busy) return;
-    selected = null; controls(); $('history-status').textContent = 'Reading checkpoint...';
+    selected = null; compare.disabled=true;controls(); $('history-status').textContent = 'Reading checkpoint...';
     try {
       sameDocument();
       const value = await call('matsugit_history_read',{...owner,id:item.id});
       if (request !== generation) return;
       sameDocument();
       current = snapshot(); selected = value;
+      compare.disabled=false;
+      compare.onclick=()=>{
+        if (!selected || busy || snapshot().text!==current.text || request!==generation) {
+          $('history-status').textContent='Draft changed. Choose the version again.';return;
+        }
+        compareSnapshots({before:value.text,after:current.text,labels:[item.publishedLabel||'Earlier version','Current draft'],
+          indices:[Number($('history-slide').value),Number($('history-destination').value)]});
+      };
       $('history-before').value = value.text; $('history-after').value = current.text;
       $('history-preview').hidden = false;
       const differences = slideDiff(value.text,current.text,current.org);
@@ -98,6 +109,17 @@ export function historyPanel({call, scope, snapshot, apply, recover, review, pub
       if (request !== generation) return;
       sameDocument();
       paint(data.git);
+      const receipt=publication()?.receipt();
+      const match=receipt?.revision && receipt.source_sha256 &&
+        data.items.find(item=>item.digest===receipt.source_sha256);
+      if (match) {
+        const verified=receipt.stage==='published' && receipt.deployed_revision===receipt.revision;
+        const publishedLabel=verified?'Last verified live source':'Last sent source';
+        const button=document.createElement('button');button.type='button';
+        button.textContent=publishedLabel+' ('+receipt.revision.slice(0,8)+')';
+        button.onclick=()=>select({...match,publishedLabel},++generation);
+        $('history-items').append(button);
+      }
       for (const item of data.items) {
         const button = document.createElement('button'); button.type = 'button';
         button.textContent = `${new Date(item.created*1000).toLocaleString()} - ${reasons[item.reason] || item.reason}${item.author ? ' by '+item.author+' (commit author)' : ''}`;

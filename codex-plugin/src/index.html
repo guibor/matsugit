@@ -200,7 +200,11 @@
     <button id="story-agent-check">Review proposal</button>
     <button id="story-agent-new">New request</button>
     <details><summary>Paste a proposal from chat</summary><textarea id="story-agent-json" aria-label="Proposal JSON" rows="4" maxlength="64000"></textarea><button id="story-agent-preview">Preview proposal</button></details>
-    <div id="story-agent-review" hidden><p id="story-agent-reason"></p><ol id="story-agent-list"></ol><button id="story-agent-apply" class="delivery-primary">Apply to draft</button></div>
+    <div id="story-agent-review" hidden><p id="story-agent-reason"></p>
+      <label><input type="checkbox" id="story-agent-order"> Use proposed order</label>
+      <ol id="story-agent-list"></ol>
+      <button id="story-agent-compare" type="button">Compare slides</button>
+      <button id="story-agent-apply" class="delivery-primary">Apply to draft</button></div>
   </div>
   <p id="story-agent-status" role="status"></p>
 </dialog>

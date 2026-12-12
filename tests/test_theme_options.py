@@ -112,7 +112,8 @@ class ThemeOptionsTests(unittest.TestCase):
         worker = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(worker)
         source = self.root / 'not-yet-saved.md'
-        with patch.dict(os.environ, {'MATSUGIT_CONFIG': str(self.root / 'absent.json')}):
+        with patch.dict(os.environ, {'MATSUGIT_CONFIG': str(self.root / 'absent.json'),
+                                     'MATSUGIT_THEMES_DIR': str(self.root / 'absent-shared-themes')}):
             result = worker.main({'action': 'themes', 'path': str(source)})
             self.assertEqual(result['default'], config(source)['theme'])
         self.assertEqual(result['themes'], ['alpha', 'default'])

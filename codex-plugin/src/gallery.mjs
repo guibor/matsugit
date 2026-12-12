@@ -58,8 +58,8 @@ const families = [
   ['Start a slide', ['slide','cover','section','section-deck']],
   ['Make a point', ['statement','summary','quotation','assertion']],
   ['Show evidence', ['evidence','table','exhibit','chart-slide','metrics','annotated']],
-  ['Compare or decide', ['comparison','decision','mapping']],
-  ['Explain a sequence or relationship', ['timeline','process','implication','d2']],
+  ['Compare or decide', ['comparison','decision','mapping','compare-rows']],
+  ['Explain a sequence or relationship', ['timeline','process','implication','d2','reveal-points']],
 ];
 
 export function gallery({editor, recipes, isOrg, enabled, reveal, notice, format}) {

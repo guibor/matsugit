@@ -6,6 +6,37 @@ import tempfile
 
 
 class AutomaticFitTests(unittest.TestCase):
+    def test_auto_composition_and_readability(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest('Playwright required')
+        runtime = Path(__file__).resolve().parents[1] / 'matsugit/runtime'
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
+            page = browser.new_page()
+            page.set_content('''<div class="reveal"><div class="slides"><section id="target">
+              <div class="ff-body"><ul>''' + '<li>One independent point</li>'*8 + '''</ul></div>
+              </section></div></div><script>
+              const slide=document.querySelector('section'),body=slide.firstElementChild;
+              window.Reveal={getConfig:()=>({width:900,height:165}),isReady:()=>false,on:()=>{}};
+              </script>''')
+            page.add_style_tag(path=str(runtime/'layout.css'))
+            page.add_style_tag(content='section {width:900px;font:26px/1 Arial} ul,li{margin:0}')
+            page.add_script_tag(path=str(runtime/'fit.js'))
+            for name in ['ff-body','me-body']:
+                page.evaluate("name=>{slide.className='auto-layout'; body.className=name}", name)
+                for _ in range(2):
+                    self.assertFalse(page.evaluate('matsugitFit.fitSlide(slide).overflow'))
+                    self.assertEqual(page.evaluate('slide.dataset.ffComposition'), 'columns')
+                page.evaluate("slide.classList.add('tight');matsugitFit.fitSlide(slide)")
+                self.assertFalse(page.evaluate("slide.hasAttribute('data-ff-composition')"))
+            page.evaluate('''body.innerHTML='<p style="background:white;color:#ddd">Faint text</p>' ''')
+            self.assertIn('contrast',page.evaluate('matsugitFit.measure(slide).readingIssue'))
+            page.evaluate('''body.innerHTML='<p><a href="#missing">Link</a></p>' ''')
+            self.assertIn('#missing',page.evaluate('matsugitFit.measure(slide).readingIssue'))
+            browser.close()
+
     def test_spacing_changes_gradually_and_recovers_after_text_fit(self):
         try:
             from playwright.sync_api import sync_playwright

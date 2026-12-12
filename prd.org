@@ -1,5 +1,12 @@
 #+title: matsugit product requirements
 
+* Changed requirement: inspect before applying (2026-12-12)
+Rank measured slide layouts without silently hiding text. Let the author
+opt into measured recomposition, edit from the slide title, and inspect
+proposed titles and order before applying one undoable change. Compare
+project versions before sending or receiving. Mark live source only on an
+exact verified revision. Keep table and image exploration local to the reader.
+
 * Flexible exhibits and predictable moves (2026-12-10)
 Authors can give the exhibit the larger column on either side, use intrinsic
 widths for short status values, or put interpretation on a separate slide.

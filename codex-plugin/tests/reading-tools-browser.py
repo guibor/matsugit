@@ -22,6 +22,7 @@ try:
         frame=page.frames[1]
         def wait(expr):
             for _ in range(600):
+                if errors: raise AssertionError(errors)
                 if frame.evaluate(expr): return
                 time.sleep(.2)
             raise AssertionError((expr,errors,frame.locator('body').inner_text()[-500:]))
@@ -54,12 +55,37 @@ try:
         frame.locator('#compare-layouts').click()
         item=dlg.get_by_role('button',name='Apply Two columns')
         wait("Array.from(document.querySelectorAll('.layout-options small')).every(el=>el.textContent!=='Rendering')")
+        assert 'Preview unavailable' not in dlg.inner_text()
+        assert 'Recommended' in dlg.inner_text()
         if os.getenv('MATSUGIT_EVIDENCE_SHOTS'):
             page.wait_for_timeout(2200)
             page.screenshot(path=os.environ['MATSUGIT_EVIDENCE_SHOTS']+'/compare.png')
         item.click(timeout=10000)
         assert '## Trial results need a second look {#results .ff-recompose}' in draft()
         frame.locator('#undo').click()
+        assert draft()==original
+        wait('matsugitWorkspace.state.revisions.slides===matsugitWorkspace.state.revision && !matsugitWorkspace.state.rendering')
+        slides=frame.frame_locator('#preview')
+        slides.locator('#results h2').first.click()
+        dlg.get_by_label('Title',exact=True).fill('Revised trial results')
+        dlg.get_by_text('Apply',exact=True).click()
+        assert '## Revised trial results {#results}' in draft()
+        frame.locator('#undo').click()
+        assert draft()==original
+        frame.locator('button[data-layout="story"]').click()
+        frame.get_by_role('button',name='Edit story with AI').click()
+        frame.locator('#story-agent-prompt').fill('Make the decision explicit')
+        frame.locator('#story-agent-copy').click()
+        frame.locator('#story-agent-return summary').click()
+        frame.locator('#story-agent-json').fill(json.dumps({'reason':'Shorten the title',
+            'slides':[{'slide':1,'title':'Revised trial results'},{'slide':2},{'slide':3},{'slide':4}]}))
+        frame.locator('#story-agent-preview').click()
+        frame.locator('#story-agent-compare').click()
+        wait("document.querySelectorAll('.version-compare iframe').length===2 || document.querySelector('.version-compare p').textContent.includes('error')")
+        assert frame.locator('.version-compare iframe').first.get_attribute('sandbox')=='allow-scripts'
+        frame.frame_locator('.version-compare iframe').last.locator('#results h2',has_text='Revised trial results').wait_for()
+        frame.locator('.version-compare header button').click()
+        frame.locator('#story-agent-close').click()
         assert draft()==original
         assert file.read_text()==original
         assert not errors,errors

@@ -174,6 +174,16 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
       break;
     }
   });
+  if (format==='slides' && token && base && !position?.singleSlide) {
+    const affordance=document.createElement('style');
+    affordance.textContent='.reveal .slides section.present h2:hover{cursor:text;text-decoration:underline dotted;text-underline-offset:.18em}';
+    document.head.append(affordance);
+    document.addEventListener('click',e=>{
+      if (presenting || e.defaultPrevented || e.detail!==1 || e.target.closest('a,button') ||
+          !e.target.closest('section.present h2') || window.getSelection()?.toString()) return;
+      post({editSlide:{base,heading:currentHeading()}});
+    });
+  }
   // Double-click text in the preview to put the cursor on it in the editor.
   document.addEventListener('dblclick', event => {
     if (presenting || event.target.closest('a,button,.slide-menu,.controls')) return;
@@ -272,18 +282,37 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
         Reveal.slide(indices.h || 0, indices.v || 0);
         if (position.variant) {
           const current=Reveal.getCurrentSlide();
+          delete current.dataset.ffComposition;
           current.classList.remove(...position.variants);
           if (position.variant !== 'standard') current.classList.add(position.variant);
           window.matsugitProject?.(current);
           Reveal.layout();
-          document.fonts.ready.then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
-            const check=window.matsugitFit?.fitSlide(current);
+          // Offscreen comparison frames can have animation frames suspended
+          // indefinitely. Read layout once fonts are ready, even below the fold.
+          document.fonts.ready.then(()=>{
+            let measured=false;
+            const measure=()=>{
+            if(measured) return;
+            measured=true;
+            Reveal.layout();
+            window.matsugitFit?.fitSlide(current);
+            const check=window.matsugitFit?.measure(current);
+            const boxes=[...current.querySelectorAll('.column,.ff-region')].map(col=>{
+              const range=document.createRange();range.selectNodeContents(col);
+              return range.getBoundingClientRect().height;
+            }).filter(Boolean);
             const selector={'ff-details':'.ff-expand','ff-simplify':'.ff-expand',
               'ff-recompose':':is(.ff-body,.me-body)>:is(ul,ol)>li:nth-child(3)',
               'ff-differences':'.ff-diff-row','ff-compact-table':'table'}[position.variant];
             post({layoutReport:{available:!!slide && (!selector || !!current.querySelector(selector)),
+              measured:!!check,scale:Number(current.dataset.ffFitScale)||1,
+              compact:current.dataset.ffFitSpacing==='compact',issue:check?.readingIssue,broken:check?.broken,
+              imbalance:boxes.length===2?1-Math.min(...boxes)/Math.max(...boxes):0,
               overflow:check?.overflow || check?.overlap}});
-          })));
+            };
+            requestAnimationFrame(()=>requestAnimationFrame(measure));
+            setTimeout(measure,300);
+          });
         }
         document.documentElement.classList.remove('matsugit-positioning');
         post({matsugitReady: true, base});

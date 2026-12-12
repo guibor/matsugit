@@ -23,8 +23,8 @@ import {checkPanel} from './check-panel.mjs';
 import {rendererFinding, setupProblem} from './check.mjs';
 import {createElement, SlidersHorizontal, Ellipsis, FileText, FolderOpen, Save, Download, Undo2, Redo2, RefreshCw, PanelsTopLeft, Plus, History, RotateCcw, Trash2, X, Braces, Presentation, ChevronLeft, ChevronRight, ArrowLeft, Minimize2, Maximize2, Copy, Table2, Check, LoaderCircle, GitCompareArrows} from 'lucide';
 import {previewHtml, patchedHtml} from './preview.js';
-import {phraseAction, compareLayouts} from './reading-tools.mjs';
-import {slidePeek} from './slide-peek.mjs';
+import {phraseAction, compareLayouts, editRenderedSlide} from './reading-tools.mjs';
+import {slidePeek, compareVersions} from './slide-peek.mjs';
 import {structure, headingTargets} from './structure.mjs';
 import {presentationHeadings} from './section-actions.mjs';
 import {columnCaret} from './column-targets.mjs';
@@ -266,7 +266,9 @@ const agentSlide = slideAgent({
 const peek = slidePeek({call, snapshot:() => ({text:text(), name:state.name, session:state.session,
   revision:state.revision, theme:$('theme').value.trim(),
   html:state.revisions.slides === state.revision ? state.rendered?.slides : null})});
-storyAgent({call, read:resourceRead, notice, sender:()=>slideAgentSender(app,extensions),
+const compareSnapshots=options=>compareVersions({call,...options,snapshot:()=>({
+  name:state.name,session:state.session,text:text(),theme:$('theme').value.trim()})});
+storyAgent({call, compareSnapshots, read:resourceRead, notice, sender:()=>slideAgentSender(app,extensions),
   snapshot:()=>({key:JSON.stringify([loadSequence,state.session,state.uri,state.name]),text:text(),etag:state.etag,
     saved:state.base,org:state.name?.toLowerCase().endsWith('.org'),
     ready:!!state.etag && !demo && !state.loading && !state.saving && !state.merging && !state.conflict &&
@@ -626,11 +628,11 @@ window.addEventListener('message', event => {
     const from = heading?.from ?? 0;
     const sourceSlide = structure(text(), isOrg()).headings.filter(h => h.level === 2);
     const number = sourceSlide.findIndex(h => h.from === from) + 1;
-    if (fit.overflow || fit.overlap) fitFindings.set(fit.id, {
+    if (fit.overflow || fit.overlap || fit.broken) fitFindings.set(fit.id, {
       code:'rendered-fit', severity:'problem', slide:number || null,
       title:fit.title, from, line:editor.state.doc.lineAt(from).number,
-      message:fit.overflow ? "Content doesn't fit." : 'Slide content overlaps.',
-      how:'Shorten the content or choose a manual slide break. Nothing has been changed; exporting now may retain this layout problem.',
+      message:fit.broken ? 'An image failed to load.' : fit.overflow ? "Content doesn't fit." : 'Slide content overlaps.',
+      how:fit.broken ? 'Check the image file and its path before sharing.' : 'Shorten the content or choose a manual slide break. Nothing has been changed; exporting now may retain this layout problem.',
     });
     else if (fit.readingIssue) fitFindings.set(fit.id, {
       code:'rendered-fit', severity:'tip', slide:number || null,
@@ -641,6 +643,16 @@ window.addEventListener('message', event => {
     check.refresh();
   }
   if (event.data.presentExit) { exitPresentation(); return; }
+  const edit=event.data.editSlide;
+  if (edit?.heading?.level===2 && !presentation && !isOrg() && state.format==='slides') {
+    const sequence=loadSequence;
+    const enabled=()=>editing() && !state.conflict && !state.incomingReady && !state.delivering &&
+      sequence===loadSequence && previewCurrent() && edit.base===displayedBase;
+    const heading=sourceOutline().filter(h=>h.level===2 && h.key===edit.heading.key)[edit.heading.occurrence];
+    if (enabled() && heading) editRenderedSlide({editor,from:heading.from,enabled,notice,html:state.rendered.slides});
+    else notice('Refresh Slides before editing this title.');
+    return;
+  }
   const column = event.data.editColumn;
   if (column && !presentation && state.format==='slides' && !isOrg() && editing() &&
       previewCurrent() && column.base===displayedBase) {
@@ -1548,9 +1560,10 @@ publication = publicationStatus({call,state,hasUnsaved:()=>dirty() || tables.pen
 const delivering = delivery({call, state, text, theme:() => $('theme').value.trim(), notice, download, downloadFile, demo, reload, load, follow,
   hasUnsaved:() => dirty() || tables.pending() || !!state.incomingReady, refreshControls, publication, mergeReview});
 sharing = share({call, state, text, dirty: () => dirty() || tables.pending() || !!state.incomingReady, save: () => save({review: false}), ...delivering,
-  mergeReview, publication, reload, notice, demo});
+  mergeReview, publication, reload, notice, demo,compareSnapshots});
 publication.update();
 const changes = historyPanel({call,scope:recoveryScope,publication:()=>publication,
+  compareSnapshots:options=>compareSnapshots({...options,format:state.format}),
   snapshot:()=>({...mergeSnapshot(),org:state.name.toLowerCase().endsWith('.org'),dirty:dirty() || tables.pending(),
     connected:!!state.etag,conflict:state.conflict,incoming:!!state.incomingReady,external:!!externalChange || !!incomingDocument || state.conflict}),
   recover:recoveryPicker,review:()=>incomingDocument ? reviewIncoming() : state.conflict ? reviewForSave() : reviewAllChanges(),

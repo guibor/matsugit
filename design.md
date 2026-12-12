@@ -596,3 +596,22 @@ output only; search excludes presenter notes. Slide comparison loads sandboxed
 projections of the current render. The chosen heading class is one guarded
 editor transaction. No candidate mutates the file, theme or other headings.
 Visual lint can capture a private review set for the author's second pass.
+
+## 2026-12-12: visual review and reader controls
+
+An explicit `.auto-layout` heading lets a lone list or table try a second
+composition when the original overflows or requires substantial shrinking.
+Reset all previous adjustments before measuring each candidate. Keep the
+original on ties. The picker compares measured fit, type reduction, spacing,
+column balance and readability. The comparison never selects disclosures.
+
+The preview requests an edit by heading and render revision. Only the host
+can open the form and commit an editor transaction against the same draft.
+Story changes, checkpoints and Git exchange plans share a read-only preview
+pair. Those are reconstructions with current assets, not archived HTML.
+The live-source label requires both a matching digest and verified revision.
+No compare operation performs a save, push, checkout or merge.
+
+Reader tools manipulate a sanitized copy. Tables with spans retain the
+original row groups and cannot be sorted. Images use the existing resources.
+The printed document and slide source do not depend on dialog state.

@@ -1,6 +1,6 @@
 // One Share button for people who do not use Git. It always shows one state
 // and one next step, and drives the existing reviewed operations underneath:
-// move-and-publish the first time, two-way exchange afterwards, pull when only
+// publish without moving the source, two-way exchange inside a repository, pull when only
 // someone else changed the deck. Nothing is sent without the final click.
 import {createElement, Share2, X, Copy, Check, LoaderCircle, Presentation, FileText, ExternalLink} from 'lucide';
 import {mergeResult} from './merge-result.mjs';
@@ -38,8 +38,22 @@ export function plainBlocked(reasons) {
 }
 const safe = url => { try { const parsed = new URL(url); return typeof url === 'string' && !/[\s\x00-\x1f]/.test(url) && ['https:', 'http:'].includes(parsed.protocol) && parsed.hostname && !parsed.username && !parsed.password ? url : null; } catch { return null; } };
 
-export function share({call, state, text, dirty, save, run, lock, isBusy, snapshot, mergeReview, publication, reload, notice, demo}) {
+export function share({call, state, text, dirty, save, run, lock, isBusy, snapshot, mergeReview, publication, reload, notice, demo,compareSnapshots}) {
   const dialog = $('share-dialog'), go = $('share-go'), progress = $('share-progress');
+  const compare=document.createElement('button');
+  compare.type='button';compare.hidden=true;compare.textContent='Compare versions';
+  go.before(compare);
+  function offerComparison(before,after,labels) {
+    if (!compareSnapshots || before===after || typeof before!=='string' || typeof after!=='string') return;
+    const captured=text(),owner=view(),sequence=visit;
+    compare.hidden=false;
+    compare.onclick=()=>{
+      if (owner!==view() || sequence!==visit || captured!==text() || dirty() || isBusy()) {
+        progress.textContent='This view has changed. Reopen Share to refresh the comparison.';return;
+      }
+      compareSnapshots({before,after,labels,format:state.format});
+    };
+  }
   let step = null, context = null, contextOwner = null, visit = 0, showingOutcome = false, monitoring = false, linkSignature;
   $('share').append(createElement(Share2), document.createElement('span'));
   $('share-close').append(createElement(X));
@@ -149,6 +163,7 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
     }));
   }
   function paint({title, detail = '', action = '', next = null, link = null, linkLabel = 'Open the shared deck', pick = false, steps = null, outcome = false, links = knownLinks()}) {
+    compare.hidden=true;compare.onclick=null;
     paintLinks(links);
     $('share-title').textContent = title; $('share-detail').textContent = detail;
     go.hidden = !action; go.textContent = action; step = next;
@@ -285,6 +300,7 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
     }
     if (!mine && theirs && !data.ahead && data.paths.length === 1) {
       paint({title: 'Someone else changed this deck', detail: 'You have no changes of your own. Getting theirs replaces what you see with the newer version.', action: 'Get their changes', next: 'pull'});
+      offerComparison(data.local,data.incoming,['Your version','Shared version']);
       return;
     }
     const {merge} = await call('matsugit_merge', {base: data.base, local: data.local, incoming: data.incoming});
@@ -295,10 +311,12 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
       paint({title: 'Ready to share', detail: `Your changes go to ${destination(context)}.${files}` + (theirs ? '\nChanges someone else made are combined with yours.' : '')
         + '\n\nThe project then rebuilds its site. Anyone with access to the project will see this version.', action: 'Share now', next: 'send',
         steps: {save: 'done', send: 'next', project: destination(context)}});
+      offerComparison(data.incoming,result,['Shared version','Ready to send']);
     };
     if (!merge.conflicts) { ready(mergeResult(merge)); return; }
     context.merge = merge; context.ready = ready;
     paint({title: 'You and someone else changed the same part', detail: `${merge.conflicts} place(s) need your choice between your version and theirs. Nothing is sent until you have chosen.`, action: 'Compare and choose', next: 'resolve'});
+    offerComparison(data.local,data.incoming,['Your version','Shared version']);
   }
   // Nothing to send: show what the last share led to.
   async function watchQuiet() {

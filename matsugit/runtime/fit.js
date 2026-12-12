@@ -15,18 +15,47 @@
     // Diagnose a word split by CSS, not an intentional wrap between words.
     const range = document.createRange();
     let budget = 160;
-    for (const cell of slide.querySelectorAll('thead th')) {
+    for (const cell of slide.querySelectorAll('thead th,tbody tr > :first-child')) {
       if (!shown(cell)) continue;
       const nodes = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
       for (let node; (node = nodes.nextNode());) {
         for (const m of node.textContent.matchAll(/[A-Za-z\u05d0-\u05ea]{4,}/g)) {
           if (--budget < 0) return '';
           const end = m.index + m[0].length;
-          range.setStart(node, end-2); range.setEnd(node, end);
+          range.setStart(node, m.index); range.setEnd(node, end);
           const rects = range.getClientRects();
           if (rects.length > 1 && Math.abs(rects[0].top - rects[rects.length-1].top) > tolerance)
-            return 'The header "' + m[0].slice(0,60) + '" wraps its last letter onto another line. Widen the column or shorten the label.';
+            return 'The table label "' + m[0].slice(0,60) + '" breaks inside a word. Widen the column or shorten the label.';
         }
+      }
+    }
+    for (const link of slide.querySelectorAll('a[href^="#"]')) {
+      const hash = link.getAttribute('href').slice(1);
+      if (!hash || hash.startsWith('/') || !shown(link) || link.closest('.anchor,.footnote-ref')) continue;
+      try { if (document.getElementById(decodeURIComponent(hash))) continue; } catch {}
+      return 'Missing link destination: #' + hash.slice(0,80) + '. Check the exported headings.';
+    }
+    // Only assess opaque flat backgrounds. A picture or gradient needs visual review.
+    const rgb = s => /^rgb\((\d+), (\d+), (\d+)\)$/.exec(s)?.slice(1).map(Number);
+    const luminance = c => c.reduce((sum,x,i) => {
+      const v=x/255;
+      return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+    },0);
+    for (const el of [...slide.querySelectorAll('th,td,p,li,h2,h3,code')].slice(0,160)) {
+      if (!shown(el) || el.closest('.fragment,.ff-condensed') ||
+          ![...el.childNodes].some(n=>n.nodeType===3 && n.data.trim())) continue;
+      const fg=rgb(getComputedStyle(el).color);
+      if (!fg) continue;
+      for (let parent=el; parent && parent!==slide.parentElement; parent=parent.parentElement) {
+        const s=getComputedStyle(parent);
+        if(s.backgroundImage!=='none' || s.opacity!=='1') break;
+        if (s.backgroundColor==='rgba(0, 0, 0, 0)') continue;
+        const bg=rgb(s.backgroundColor);
+        if (!bg) break;
+        const a=luminance(fg),b=luminance(bg);
+        if ((Math.max(a,b)+.05)/(Math.min(a,b)+.05)<3)
+          return 'Low text contrast: "'+el.textContent.trim().slice(0,55)+'". Check the foreground and background.';
+        break;
       }
     }
     return '';
@@ -38,7 +67,7 @@
     const config = window.Reveal.getConfig();
     const width = Number(config.width) || 1280, height = Number(config.height) || 720;
     const tolerance = 3 * scale;
-    const parts = [...slide.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,table,pre,img,svg,.ff-claim,.ff-body,.ff-takeaway')].filter(shown);
+    const parts = [...slide.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,table,pre,img,svg,.ff-claim,.ff-body,.ff-takeaway,.me-claim,.me-body,.me-takeaway')].filter(shown);
     const overflow = parts.some(el => {
       const r = el.getBoundingClientRect();
       if (r.right > box.left + width * scale + tolerance || r.left < box.left - tolerance
@@ -52,7 +81,7 @@
       }
       return false;
     });
-    const regions = [...slide.children].filter(el => shown(el) && el.matches('h1,h2,.ff-claim,.ff-body,.ff-takeaway'));
+    const regions = [...slide.children].filter(el => shown(el) && el.matches('h1,h2,.ff-claim,.ff-body,.ff-takeaway,.me-claim,.me-body,.me-takeaway'));
     const overlap = regions.some((el, i) => regions.slice(i + 1).some(other => {
       const a = el.getBoundingClientRect(), b = other.getBoundingClientRect();
       return Math.min(a.right, b.right) - Math.max(a.left, b.left) > tolerance
@@ -69,8 +98,9 @@
       value ? el.style.setProperty(name, value, priority) : el.style.removeProperty(name);
     applied.delete(slide);
   }
-  function fitSlide(slide) {
-    if (!slide || !shown(slide) || !slide.querySelector('.ff-body')) return measure(slide);
+  const fitBody='.ff-body,.auto-layout > .me-body';
+  function fitSize(slide) {
+    if (!slide || !shown(slide) || !slide.querySelector(fitBody)) return measure(slide);
     reset(slide);
     const saved = new Map();
     const set = (el, name, value) => {
@@ -84,7 +114,7 @@
     slide.dataset.ffFitScale = '1';
     slide.dataset.ffFitSpacing = 'normal';
     if (!report || (!report.overflow && !report.overlap) || slide.matches('.no-fit,[data-fit="off"]')) return report;
-    const body = slide.querySelector('.ff-body');
+    const body = slide.querySelector(fitBody);
     const eligible = [...body.querySelectorAll('*')].filter(el => shown(el) && !el.closest(fixed));
     // Measure every baseline before changing styles, avoiding inherited double scaling.
     const metrics = eligible.filter(el => [...el.childNodes].some(node => node.nodeType === 3 && node.textContent.trim()))
@@ -139,6 +169,26 @@
     applied.set(slide, saved);
     slide.dataset.ffFitScale = String(scale);
     return report && {...report, adjusted:true, scale, unresolved:report.overflow || report.overlap};
+  }
+  // Automatic composition is explicit. Never convert text to a disclosure,
+  // split a slide, or change a layout the author already selected.
+  function fitSlide(slide) {
+    if (!slide?.matches('.auto-layout') || !shown(slide)) return fitSize(slide);
+    delete slide.dataset.ffComposition;
+    const normal=fitSize(slide);
+    if (!normal || !(normal.overflow || normal.overlap || normal.scale < .96) ||
+        slide.matches('.no-fit,[data-fit="off"],.tight,.ff-recompose,.ff-compact-table,.ff-details,.ff-differences,.ff-simplify')) return normal;
+    const body=slide.querySelector(fitBody);
+    const choice=body?.querySelector(':scope > :is(ul,ol):only-child > li:nth-child(4)') ? 'columns' :
+      body?.querySelector(':scope > :is(table,.quarto-table):only-child') ? 'table' : null;
+    if (!choice) return normal;
+    slide.dataset.ffComposition=choice;
+    const alternate=fitSize(slide);
+    if (alternate && !alternate.overflow && !alternate.overlap &&
+        (normal.overflow || normal.overlap || (alternate.scale??1) > normal.scale+.03) &&
+        !measure(slide)?.readingIssue) return alternate;
+    delete slide.dataset.ffComposition;
+    return fitSize(slide);
   }
   let queued = false;
   function schedule() {

@@ -224,6 +224,21 @@ bottom takeaways that the reference never stated.
 
 ## Render and check
 
+Use the same theme across the deck. Do not write CSS to fix one presentation.
+For a slide with only a list or table, try `## Findings {.auto-layout}` when
+fit is tight. Compare layouts measures the actual rendering. Prefer a fitting
+layout that keeps all text visible. The author must choose any split or
+condensation. Use `::: incremental` around a list for deliberate click-by-click
+delivery, or `.ff-differences` on a slide comparing alternatives in a table.
+Inspect opens a temporary table or image view. Two images on one slide
+can be compared with a movable divider. Never rely on that interaction as
+the only way to see the evidence in a PDF.
+
+For a narrative rewrite, prefer a Story proposal over a file rewrite. The
+author can compare renders, change a title or keep the original order.
+In Changes and Share, a rendered comparison uses the current theme and
+local assets. A sent revision is not proof that the web page is live.
+
 ```sh
 matsugit lint deck.md
 matsugit render deck.md --output /tmp/deck-preview

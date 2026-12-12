@@ -70,6 +70,26 @@ Prepared for the review meeting.
 
 One sentence that advances the argument.
 ''',
+    'reveal-points': '''## How the review works
+
+::: incremental
+- Agree on the question.
+- Compare the evidence.
+- Decide what to do next.
+:::
+''',
+    'compare-rows': '''## What changed in the pilot {.ff-differences}
+
+| Measure | Before | After |
+| :--- | ---: | ---: |
+| Review time | 18 min | 11 min |
+| Reviewers | 2 | 2 |
+| Waiting time | 4 min | 2 min |
+
+::: source
+Illustrative values.
+:::
+''',
     'summary': '''## The recommendation in brief
 ### State the answer before the supporting evidence
 
@@ -345,6 +365,8 @@ CATALOG = {
     'section': ('slide', 'Section heading', 'Start a new chapter of the deck.', 'section'),
     'statement': ('slide', 'Big statement', 'One sentence that deserves a whole slide.', 'statement'),
     'summary': ('slide', 'Answer first', 'The recommendation, then the reasons behind it.', 'summary'),
+    'reveal-points': ('slide', 'Reveal in steps', 'Introduce one point per click. The document shows every point.', 'summary'),
+    'compare-rows': ('slide', 'Highlight differences', 'Compare options row by row and emphasize what changed.', 'table'),
     'evidence': ('slide', 'Evidence beside its meaning', 'A table on the left, what it means on the right.', 'wide'),
     'table': ('slide', 'Table and what it means', 'A full-width table above, the implication below.', 'stack'),
     'status-matrix': ('slide', 'Status matrix', 'Give descriptive row labels room beside short status values.', 'table'),

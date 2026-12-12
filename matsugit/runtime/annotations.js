@@ -274,6 +274,97 @@
     }
     if (group.closest('.slides')) project(group);
   }
+  function inspectTable(original,origin) {
+    const {body,dlg}=panel(original.caption?.textContent.trim() || 'Explore table',origin);
+    dlg.classList.add('ff-inspector');
+    const table=excerpt(original);
+    const rows=[...table.tBodies].flatMap(group=>[...group.rows]);
+    const headings=table.tHead?.rows[0];
+    // A row in a merged region is not an independent record. Keep its
+    // geometry and full text intact instead of sorting/filtering fragments.
+    const simple=headings && headings.cells.length && table.tHead.rows.length===1 &&
+      table.tBodies.length===1 && !table.tFoot && !table.querySelector('table') &&
+      [...table.rows].every(row=>row.cells.length===headings.cells.length &&
+        [...row.cells].every(cell=>cell.rowSpan===1 && cell.colSpan===1));
+    if (simple) {
+      const input=make('input'),count=make('small'),columns=make('details');
+      columns.append(make('summary','Columns'));
+      input.type='search'; input.placeholder='Filter rows'; input.setAttribute('aria-label','Filter rows');
+      count.setAttribute('role','status');
+      const text=rows.map(row=>row.textContent.toLowerCase());
+      input.oninput=()=>{
+        let n=0;
+        const term=input.value.trim().toLowerCase();
+        rows.forEach((row,i)=>{row.hidden=!text[i].includes(term);if(!row.hidden)n++;});
+        count.textContent=n+' of '+rows.length+' rows';
+      };
+      input.oninput();
+      const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+      for(const [i,cell] of [...headings.cells].entries()){
+        const title=cell.textContent.trim()||'Column '+(i+1);
+        const label=make('label'),box=make('input');
+        box.type='checkbox';box.checked=true;label.append(box,' '+title);columns.append(label);
+        box.onchange=()=>{
+          if(!columns.querySelector('input:checked')) box.checked=true;
+          for(const row of table.rows) row.cells[i].hidden=!box.checked;
+        };
+        const sort=command(title,()=>{
+          const direction=cell.getAttribute('aria-sort')==='ascending'?-1:1;
+          for(const h of headings.cells) h.removeAttribute('aria-sort');
+          cell.setAttribute('aria-sort',direction===1?'ascending':'descending');
+          const ordered=rows.slice().sort((a,b)=>direction*collator.compare(a.cells[i].textContent.trim(),b.cells[i].textContent.trim()));
+          table.tBodies[0].append(...ordered);
+        });
+        sort.title='Sort by '+title; cell.replaceChildren(sort);
+      }
+      body.append(input,count,columns);
+    }
+    table.querySelectorAll('colgroup').forEach(group=>group.remove());
+    const wrap=make('div');wrap.className='ff-inspect-scroll';wrap.append(table);body.append(wrap);
+    body.querySelector('input')?.focus();
+  }
+  function inspectImages(images,origin) {
+    const pair=images.length===2;
+    const {body,dlg}=panel(pair?'Compare images':images[0].alt||'Image',origin);
+    dlg.classList.add('ff-inspector');
+    const stage=make('div');stage.className=pair?'ff-wipe':'ff-inspect-scroll';
+    for(const image of images) {
+      const copy=make('img');copy.alt=image.alt;
+      copy.src=image.currentSrc||image.getAttribute('src')||image.dataset.src;
+      stage.append(copy);
+    }
+    const control=make('input'),label=make('label');
+    control.type='range';control.min=pair?0:100;control.max=pair?100:400;control.value=pair?50:100;
+    control.setAttribute('aria-label',pair?'Comparison position':'Zoom');
+    control.oninput=()=>{
+      const percent=control.value+'%';
+      control.setAttribute('aria-valuetext',percent);
+      if(pair) stage.style.setProperty('--ff-cut',percent);
+      else {stage.firstChild.style.maxWidth='none';stage.firstChild.style.width=percent;}
+    };
+    control.oninput();
+    label.append(pair?(images[0].alt||'First')+' / '+(images[1].alt||'Second'):'Zoom',control);
+    body.append(label,stage);control.focus();
+  }
+  function exhibits() {
+    const root=window.Reveal?.getCurrentSlide?.() || document.querySelector('main,article');
+    return root ? [...root.querySelectorAll('table,img')].filter(el=>
+      !el.closest('aside,.notes,.speaker-notes,nav,.footer,header,.ff-reader,.slide-logo,[aria-hidden=true]') &&
+      !el.parentElement.closest('table') && !el.matches('[role=presentation]')) : [];
+  }
+  function inspect() {
+    const items=exhibits(),images=items.filter(el=>el.tagName==='IMG'),origin=document.activeElement;
+    const open=el=>el.tagName==='IMG'?inspectImages([el],origin):inspectTable(el,origin);
+    if(items.length===1) return open(items[0]);
+    const {body}=panel('Tables and images',origin);
+    if(!items.length) body.append(make('p','No tables or images here.'));
+    if(images.length===2) body.append(command('Compare images',()=>inspectImages(images,origin)));
+    for(const [i,el] of items.entries()) {
+      const title=el.alt || el.caption?.textContent || el.closest('figure')?.querySelector('figcaption')?.textContent ||
+        el.querySelector('thead')?.textContent.trim().replace(/\s+/g,' ') || label(el.closest('section')||el);
+      const row=make('p');row.append(command((i+1)+'. '+(title||el.tagName).slice(0,100),()=>open(el)));body.append(row);
+    }
+  }
   function reader() {
     document.querySelectorAll('main section[id],article section[id]').forEach(initSection);
     function exhibit(){
@@ -292,7 +383,14 @@
     window.matsugitProject = project;
     tools=make('nav');tools.className='ff-reader-tools';tools.setAttribute('aria-label','Explore this file');
     back=command('Back',goBack);back.hidden=true;
-    tools.append(back,command('Find',explore));host().append(tools);
+    const inspectButton=command('Inspect',inspect);
+    inspectButton.title='Explore tables, zoom or compare images';
+    tools.append(back,inspectButton,command('Find',explore));host().append(tools);
+    const refresh=()=>{inspectButton.hidden=!exhibits().length;};
+    refresh();
+    window.addEventListener('load',refresh);
+    document.addEventListener('ready',refresh,true);
+    document.addEventListener('slidechanged',refresh,true);
     document.addEventListener('fullscreenchange',()=>host().append(tools));
     document.addEventListener('keydown',e=>{
       if (modal || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input,textarea,select,[contenteditable]')) return;

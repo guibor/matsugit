@@ -1,10 +1,13 @@
 import {isolateHistory} from '@codemirror/commands';
-import {createElement, X} from 'lucide';
+import {createElement, X, ArrowUp, ArrowDown} from 'lucide';
 import {destinations, sectionReference} from './section-reference.mjs';
 import {structure} from './structure.mjs';
-import {storyModel} from './story-model.mjs';
+import {storyModel, titleRange} from './story-model.mjs';
+import {ratioLine} from './insertions.mjs';
+import {parser} from '@lezer/markdown';
 import {layoutControl} from './layout-edit.mjs';
 import {previewHtml} from './preview.js';
+import {recommendLayout} from './layout-ranking.mjs';
 
 function element(tag, label) {
   const el=document.createElement(tag);
@@ -101,7 +104,124 @@ export function phraseAction({editor,action,range,enabled,notice,ask}) {
   field.focus();
 }
 
-const variants=['tight','ff-recompose','ff-simplify','ff-compact-table','ff-details','ff-differences'];
+export function editRenderedSlide({editor,from,enabled,notice,html}) {
+  const source=editor.state.doc.toString();
+  const slide=storyModel(source).slides.find(s=>s.from===from);
+  if(!slide) return notice('Edit this heading in the source.');
+  const {dlg,run}=popup(editor,enabled,'Edit slide');
+  const edits=[], actions=element('footer');
+  function field(name,value,change,range) {
+    const label=element('label',name),input=element('input');
+    input.setAttribute('aria-label',name);
+    if (range) {
+      Object.assign(input,{type:'range',min:range[0],max:range[1],step:range[2]});
+      const output=element('output');
+      input.oninput=()=>output.textContent=range[3](input.value);
+      label.append(output);
+    }
+    input.value=value;
+    const initial=input.value;input.oninput?.();
+    label.append(input);dlg.append(label);
+    edits.push(()=>initial!==input.value ? change(input.value) : null);
+  }
+  for (const node of [slide,...slide.claims,...slide.takeaways]) {
+    let r;
+    try {r=titleRange(source,node);} catch { continue; }
+    field(node===slide?'Title':node.kind==='claim'?'Claim':'Takeaway',r.text,value=>{
+      if (!value.trim() || /^\s*:{3,}/.test(value) || /[\r\n]/.test(value)) throw Error('Use a single line of text.');
+      return {from:r.from,to:r.to,insert:value.trim()};
+    });
+  }
+  const parsed=structure(source);
+  const blocks=parsed.blocks.filter(b=>b.from>from && b.to<=slide.end);
+  const privateBlock=node=>[...parsed.blocks,...parsed.unfinished].some(b=>
+    b.from<node.to && b.to>node.from && (b.opaque || ['notes','source','sources','comment','agent-comment'].includes(b.role)));
+  const ratios=['1:2','1:1','2:1'];
+  for (const b of blocks.filter(b=>b.role==='columns')) {
+    if(privateBlock(b)) continue;
+    const cols=blocks.filter(col=>col.role==='column' && col.from>b.from && col.to<b.to);
+    const body=source.slice(b.startEnd,b.endFrom);
+    if ((cols.length || (body.match(/^####\s/gm)||[]).length)!==2) continue;
+    const line=source.slice(b.from,b.startEnd);
+    if (cols.some(col=>/\bwidth=/.test(source.slice(col.from,col.startEnd)))) {
+      const widths=cols.map(col=>/\swidth="?(\d+(?:\.\d+)?)%"?(?=\s|\})/.exec(source.slice(col.from,col.startEnd)));
+      if(widths.some(m=>!m) || Math.abs(Number(widths[0][1])+Number(widths[1][1])-100)>.1) continue;
+      field('Columns',widths[0][1],value=>widths.map((m,i)=>{
+        const from=cols[i].from+m.index+m[0].indexOf(m[1]);
+        return {from,to:from+m[1].length,insert:String(i?100-Number(value):value)};
+      }),[15,85,1,v=>v+'% / '+(100-v)+'%']);
+      continue;
+    }
+    const active=/(?:columns\s+|ratio[= ]+"?)([\d.]+:[\d.]+)/.exec(line)?.[1] || '1:1';
+    if (!ratios.includes(active) || ratioLine(line,'2:1')===ratioLine(line,'1:2')) continue;
+    field('Columns',ratios.indexOf(active),i=>({from:b.from,to:b.startEnd,insert:ratioLine(line,ratios[i])}),
+      [0,2,1,i=>ratios[i]]);
+  }
+  const tree=parser.parse(source);
+  let images=0;
+  tree.iterate({from,to:slide.end,enter(n){
+    if(n.name!=='Image' || n.from<=from || n.to>slide.end || privateBlock(n) ||
+       slide.takeaways.concat(slide.claims).some(h=>n.from>=h.from && n.to<=h.to)) return;
+    const rest=source.slice(n.to,slide.end),attrs=/^\{[^{}\n]*\}/.exec(rest)?.[0];
+    if (!/^[ \t]*\r?(?:\n|$)/.test(rest.slice(attrs?.length||0)) ||
+        source.slice(source.lastIndexOf('\n',n.from)+1,n.from).trim()) return;
+    const width=/\bwidth="?(\d+)%"?(?=\s|\})/.exec(attrs||'');
+    if (attrs && /\b(?:width|height)=/.test(attrs) && (!width || /\bheight=/.test(attrs))) return;
+    field('Image '+(++images)+' width',width?.[1]||100,pct=>({from:n.to,to:n.to+(attrs?.length||0),
+      insert:width ? attrs.replace(width[0],'width='+pct+'%') : (attrs?attrs.slice(0,-1)+' ':'{')+'width='+pct+'%}'}),
+      [15,100,1,v=>v+'%']);
+  }});
+  // Reorder only contiguous top-level prose. Never move paragraphs through
+  // an image, layout boundary, code fence, table or continuation.
+  const groups=[];
+  for(let n=tree.topNode.firstChild;n && n.from<slide.end;n=n.nextSibling) {
+    if(n.from<=from || n.to>slide.end || n.name!=='Paragraph' ||
+       [...blocks,...parsed.unfinished].some(b=>n.from<b.to && n.to>b.from)) continue;
+    const value=source.slice(n.from,n.to);
+    if(/^\s*[:|<>#!]|[|]|!\[/.test(value)) continue;
+    const group=groups.at(-1);
+    const item={from:n.from,to:n.to,value};
+    if(group && /^\s*$/.test(source.slice(group.at(-1).to,n.from))) group.push(item);
+    else groups.push([item]);
+  }
+  for(const group of groups.filter(g=>g.length>1)) {
+    const list=element('ol'),order=group.slice();
+    list.className='paragraph-order';
+    function paint(){
+      list.replaceChildren(...order.map((item,i)=>{
+        const row=element('li');
+        row.append(element('span',item.value));
+        for(const [step,icon,name] of [[-1,ArrowUp,'up'],[1,ArrowDown,'down']]) {
+          const at=i+step;
+          const move=button('',()=>{
+            [order[at],order[i]]=[order[i],order[at]];
+            compare.disabled=true;paint();list.children[at].querySelector('button:not(:disabled)')?.focus();
+          });
+          move.title='Move paragraph '+(i+1)+' '+name;move.setAttribute('aria-label',move.title);
+          move.append(createElement(icon));move.disabled=!order[at];row.append(move);
+        }
+        return row;
+      }));
+    }
+    paint();dlg.append(list);
+    edits.push(()=>order.flatMap((item,i)=>item===group[i]?[]:[{from:group[i].from,to:group[i].to,insert:item.value}]));
+  }
+  const apply=button('Apply',()=>run(()=>{
+    const changes=edits.flatMap(read=>read()).filter(Boolean).sort((a,b)=>a.from-b.from);
+    if(changes.some((change,i)=>i && changes[i-1].to>change.from)) throw Error('Overlapping edits. Apply one change at a time.');
+    if(changes.length) return {changes};
+  }));
+  const compare=button('Compare layouts',()=>{
+    if(!enabled() || source!==editor.state.doc.toString()) return notice('Refresh Slides first.');
+    dlg.close(); compareLayouts({editor,from,html,enabled,notice});
+  });
+  dlg.addEventListener('input',()=>{compare.disabled=true;});
+  actions.append(compare,apply);dlg.append(actions);
+  dlg.onkeydown=e=>{if(e.key==='Enter' && e.target.matches('input') && !e.isComposing) apply.click();};
+  dlg.showModal();dlg.querySelector('input')?.focus();
+}
+
+const variants=['tight','ff-recompose','ff-simplify','ff-compact-table','ff-details','ff-differences','auto-layout'];
 export function compareLayouts({editor,from,html,enabled,notice}) {
   const source=editor.state.doc.toString(), slides=storyModel(source).slides;
   const slide=slides.find(s=>s.from<=from && s.end>from) || slides[0];
@@ -114,6 +234,7 @@ export function compareLayouts({editor,from,html,enabled,notice}) {
   const keep=tokens.filter(t=>!variants.includes(t.slice(1)) || t[0]!=='.');
   const options=[['Standard','standard'],['Compact','tight']];
   const body=source.slice(slide.to,slide.end);
+  if (/^\s*(?:\||[-*+]\s|\d+\.\s)/m.test(body)) options.push(['Auto fit','auto-layout']);
   if((body.match(/^\s*(?:[-*+]|\d+\.)\s+/gm)||[]).length>=3) options.push(['Two columns','ff-recompose']);
   if(/^\s*\|.*\|/m.test(body)) options.push(['Compact table','ff-compact-table'],['Differences','ff-differences'],['Expandable cells','ff-details']);
   if(/\*\*|:\s+|[.!?]\s+|<br/i.test(body)) options.push(['Summary + detail','ff-simplify']);
@@ -124,6 +245,7 @@ export function compareLayouts({editor,from,html,enabled,notice}) {
   const urls=[];
   dlg.addEventListener('close',()=>urls.forEach(url=>URL.revokeObjectURL(url)));
   const active=tokens.find(t=>t[0]==='.' && variants.includes(t.slice(1)))?.slice(1)||'standard';
+  const results=[];
   for(const [name,variant] of options) {
     const item=element('section'), frame=element('iframe');
     frame.title=name;frame.sandbox='allow-scripts';frame.referrerPolicy='no-referrer';
@@ -137,14 +259,21 @@ export function compareLayouts({editor,from,html,enabled,notice}) {
     }));
     apply.disabled=true;
     const message=element('small','Rendering');
+    const entry={variant,message};results.push(entry);
     function onReady(e) {
       if(e.source!==frame.contentWindow || !e.data?.layoutReport) return;
-      const {available,overflow}=e.data.layoutReport;
-      message.textContent=!available?'Not applicable':overflow?'Still overflows':variant===active?'Current':'';
+      entry.report=e.data.layoutReport;
+      const {available}=entry.report;
+      const best=recommendLayout(results,active);
+      for(const {variant:v,report:r,message:m} of results) if(r) {
+        m.textContent=!r.available?'Not applicable':r.overflow?'Still overflows':r.broken?'Missing image':
+          r.issue || [v===active?'Current':'',v===best?'Recommended':'',r.scale<1?Math.round(r.scale*100)+'% type':''].filter(Boolean).join(' / ');
+      }
       apply.disabled=!available || variant===active;
     }
     window.addEventListener('message',onReady);
-    dlg.addEventListener('close',()=>window.removeEventListener('message',onReady));
+    const deadline=setTimeout(()=>{if(!entry.report) message.textContent='Preview unavailable';},15000);
+    dlg.addEventListener('close',()=>{clearTimeout(deadline);window.removeEventListener('message',onReady);});
     item.append(frame,apply,message);grid.append(item);
   }
   dlg.showModal();

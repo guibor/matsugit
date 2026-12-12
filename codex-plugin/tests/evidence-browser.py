@@ -42,6 +42,20 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert page.locator('#method .ff-diff-row').count()==2, page.locator('#method').evaluate_all("els=>els.map(el=>el.outerHTML.slice(0,1400))")
             else:
                 assert not page.locator('.ff-condensed,.ff-diff-row').count()
+            before=page.locator('#method table').first.inner_text()
+            page.get_by_role('button',name='Inspect',exact=True).click()
+            if not slides:
+                dlg.get_by_role('button',name='1. Measure First station Second station').click()
+            dlg.get_by_placeholder('Filter rows').fill('warm')
+            assert '1 of 3 rows' in dlg.inner_text()
+            dlg.get_by_placeholder('Filter rows').fill('')
+            dlg.get_by_role('button',name='Measure',exact=True).click()
+            assert 'Input' in dlg.locator('tbody tr').first.inner_text()
+            dlg.locator('summary').click()
+            dlg.locator('input[type=checkbox]').last.uncheck()
+            assert dlg.locator('tbody tr').first.locator('td').last.is_hidden()
+            dlg.get_by_text('Close',exact=True).click()
+            assert before==page.locator('#method table').first.inner_text()
             page.locator('.ff-reader-tools button').first.click()
             if slides:
                 page.wait_for_function("Reveal.getCurrentSlide().id==='results'")
@@ -59,6 +73,20 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 page.emulate_media(media='print')
                 assert page.locator('#checks .ff-expand').first.is_hidden()
                 assert 'joined yesterday' in page.locator('#checks table').inner_text()
+            if not slides:
+                page.evaluate("""() => {
+                  for(const alt of ['First view','Second view']) {
+                    const image=document.createElement('img');
+                    image.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20"/></svg>';
+                    image.alt=alt;document.querySelector('main').append(image);
+                  }
+                }""")
+                page.get_by_role('button',name='Inspect',exact=True).click()
+                dlg.get_by_text('Compare images',exact=True).click()
+                dlg.get_by_label('Comparison position').press('ArrowRight')
+                assert dlg.get_by_label('Comparison position').input_value()=='51'
+                assert dlg.locator('img').count()==2
+                dlg.get_by_text('Close',exact=True).click()
             assert not errors,errors
             page.close()
     browser.close()
