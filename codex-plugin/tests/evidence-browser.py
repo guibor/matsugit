@@ -27,7 +27,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             link.hover()
             assert 'Seven minutes' in page.get_by_role('tooltip').inner_text()
             link.tap()
-            dlg=page.locator('.ff-reader')
+            # A replaced dialog can remain in the DOM until its close event.
+            dlg=page.locator('dialog.ff-reader[open]')
             assert '18 minutes' in dlg.inner_text()
             assert dlg.locator('[id]').count()==0
             assert dlg.evaluate('d=>d.scrollWidth<=d.clientWidth+1')
