@@ -130,6 +130,12 @@ try:
         assert 'end of the deck' in frame.locator('#gallery-groups').inner_text()
         page.screenshot(path=str(shots / 'gallery.png'))
         frame.locator('#gallery-search').fill('compare')
+        for name in ('comparison', 'compare-rows'):
+            assert frame.locator(f'.gallery-card[data-recipe="{name}"]').is_visible(), name
+        before_search = frame.evaluate(TEXT)
+        page.keyboard.press('Enter')
+        assert frame.locator('#gallery-dialog').is_visible() and frame.evaluate(TEXT) == before_search
+        frame.locator('#gallery-search').fill('compare alternatives')
         assert frame.locator('.gallery-card').count() == 1
         page.keyboard.press('Enter')
         assert frame.locator('#gallery-dialog').is_hidden()
