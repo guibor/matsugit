@@ -9,6 +9,17 @@ For choosing a composition rather than a keyword, see the
 [portable matsugit skill](../skills/matsugit/SKILL.md) also covers authoring,
 theme creation and the distinction between supported and proposed capabilities.
 
+## Local video
+
+Place a clip in the project and use `![Demo](media/demo.mp4)` on its own
+line. WebM works too. A standalone `{{< video "media/my clip.webm" >}}`
+uses the same player. A normal text link links to the file instead.
+
+HTML includes the clip. If an editor blocks playback, choose **Open in
+browser** and confirm on the computer running Matsugit. The browser must
+support the codec. For a preview over 20 MiB including embedded media, use
+a shorter clip or render HTML from the command line.
+
 ## Start here
 
 ```markdown

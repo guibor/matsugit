@@ -13,7 +13,7 @@
   function prepare(slide) {
     for (const slot of slide.querySelectorAll(".ff-media")) {
       if (slot.closest(".media-natural") || slot.classList.contains('ff-media-fixed')) continue;
-      const media = slot.querySelector("img, svg.mermaid-js, iframe.ff-canvas-frame");
+      const media = slot.querySelector("img, video, svg.mermaid-js, iframe.ff-canvas-frame");
       if (!media) continue; // Mermaid may still be rendering asynchronously.
       slot.classList.add("ff-fitted");
       for (let parent = media.parentElement; parent && parent !== slot; parent = parent.parentElement) {

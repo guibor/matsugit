@@ -42,6 +42,22 @@ class MediaTests(unittest.TestCase):
 
 @unittest.skipUnless(QUARTO, "Set QUARTO for normalization and real render tests")
 class MediaRenderTests(unittest.TestCase):
+    def test_video_shortcode_uses_normal_asset_checks_and_leaves_code_alone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'deck.md'
+            (root / 'demo clip.mp4').write_bytes(b'fixture')
+            source.write_text('## Demo\n\n{{< video "demo clip.mp4" >}}\n\n'
+                              '~~~\n{{< video absent.webm >}}\n~~~\n')
+            output = root / 'out'
+            output.mkdir()
+            ast = normalize(config(source), output)
+            self.assertIn('ff-media', ast['blocks'][1]['c'][0][1])
+            self.assertEqual(ast['blocks'][2]['t'], 'CodeBlock')
+            self.assertEqual(len(list((output / 'assets').iterdir())), 1)
+            with self.assertRaisesRegex(Error, 'outside the source project'):
+                normalize(config(source), output, source_text='{{< video ../private.webm >}}')
+
     def test_uncaptioned_image_gets_one_sizing_wrapper(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)

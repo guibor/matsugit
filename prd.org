@@ -1,5 +1,10 @@
 #+title: matsugit product requirements
 
+* Changed requirement: playable local clips (2026-12-13)
+Size local MP4 and WebM players to the slide. When an embedded host refuses
+playback, offer a confirmed local browser handoff without auto-saving,
+publishing or granting additional network access.
+
 * Emacs and CI parity (2026-12-12)
 The Emacs insert menu must expose the new slide recipes and the export
 boundary in Markdown and Org. Exercise the standalone package in CI. A top

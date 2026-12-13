@@ -1,4 +1,10 @@
 # matsugit design
+
+Standalone local video shortcodes use the Markdown media path, including
+project boundaries and byte limits. The browser workspace accepts embedded
+media. In a restrictive host, a player error can request the existing
+browser dialog, but only the editor can confirm a browser launch or save.
+
 Slide comparison widths and row cuts are derived in the slide projection, never
 by rewriting a document. Simple tables can split at an explicit body-row
 boundary; complex tables keep their spans. Inline hover notes use standard

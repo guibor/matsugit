@@ -1,6 +1,8 @@
 /* Geometry only: colours and typography belong to the selected theme. */
 .ff-media { min-width: 0; max-width: 100%; }
 .ff-media img, .ff-media svg.mermaid-js { max-width: 100%; }
+main video, .reveal .slides video { max-width: 100%; object-fit: contain; }
+.reveal .slides video { max-height: 460px; }
 /* Mermaid measures HTML labels with screen rectangles. Cancel Reveal's scale
    only in the temporary source container; Quarto removes it after rendering. */
 .reveal pre.mermaid-js {
@@ -22,6 +24,7 @@
 .reveal .ff-media.ff-fitted .ff-media-inner { display: contents !important; }
 .reveal .ff-media.ff-fitted p:empty { display: none; }
 .reveal .ff-media.ff-fitted img,
+.reveal .ff-media.ff-fitted video,
 .reveal .ff-media.ff-fitted svg.mermaid-js {
   display: block;
   flex: 1 1 0;

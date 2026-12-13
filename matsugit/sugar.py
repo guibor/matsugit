@@ -1,6 +1,7 @@
 """Small authoring aliases; all outputs use the existing Pandoc block model."""
 from copy import deepcopy
 import re
+from urllib.parse import quote, urlsplit
 
 
 def ratios(value):
@@ -13,7 +14,7 @@ def ratios(value):
 
 
 def markdown(text):
-    """Expand only standalone ratio openers, never examples or raw HTML.
+    """Expand standalone ratios and local video, never examples or raw HTML.
 
     This is a lexical alias, not a Markdown parser. Pandoc still owns nesting,
     inline markup and all other syntax. Keep line count and line endings stable.
@@ -67,6 +68,14 @@ def markdown(text):
                     review.pop()
             result.append(line)
             continue
+        # Only the local-file form. Pass it through the ordinary image/media
+        # pipeline so boundaries, byte limits and asset relocation still apply.
+        video = re.fullmatch(r'''( {0,3})\{\{<\s*video\s+(?:"([^"]+)"|'([^']+)'|([^\s"']+))\s*>\}\}[ \t]*(\r?\n)?''', line)
+        if video:
+            path = video[2] or video[3] or video[4]
+            url = urlsplit(path)
+            if not url.scheme and not url.netloc and path.lower().endswith(('.mp4', '.webm')):
+                line = video[1] + '![](' + quote(path, safe='/%') + ')' + (video[5] or '')
         alias = re.fullmatch(r'( {0,3}:{3,})[ \t]+columns[ \t]+([^\s{}]+)[ \t]*(\r?\n)?', line)
         if alias:
             ratios(alias[2])

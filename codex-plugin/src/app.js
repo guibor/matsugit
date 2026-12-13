@@ -235,7 +235,7 @@ document.addEventListener('click', event => {
 document.addEventListener('pointerdown', event => { if (!$('more-wrap').contains(event.target)) moreMenu(false); });
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('more-panel').hidden) { moreMenu(false); $('more').focus(); } });
 const setupDiagnostics = setupCheck({call, workspaceVersion:version});
-browserButton({call, save,
+const confirmBrowser = browserButton({call, save,
   current:() => ({...state, dirty:dirty(), pendingTable:tables?.pending()})});
 $('setup-check').onclick = () => { moreMenu(false); setupDiagnostics.open($('more')); };
 $('notice-setup').onclick = () => setupDiagnostics.open($('notice-setup'));
@@ -542,6 +542,7 @@ function showPreview(rebuild = false) {
   frameReadyTimer=setTimeout(()=>{frameOverdue=true;paintPreviewFreshness();},15000);
   paintPreviewFreshness();
   let position=state.positions[state.format];
+  position = {...position, offerBrowser: !$('browser-open').hidden && !!state.path && !demo};
   if (rebuild && state.format==='slides' && $('sync').checked && origin==='source' && !presentation && !restoredPosition) {
     const targets=headingTargets(sourceOutline(),editor.state.selection.main.head);
     if (targets.length) position={...position,editTargets:targets};
@@ -620,6 +621,7 @@ for (const button of document.querySelectorAll('button[data-layout]')) button.on
 for (const button of document.querySelectorAll('button[data-format]')) button.onclick = () => changeFormat(button.dataset.format);
 window.addEventListener('message', event => {
   if (event.source !== $('preview').contentWindow || event.data?.matsugitPreview !== previewToken) return;
+  if (event.data.videoBrowser === true) { confirmBrowser(); return; }
   const fit = event.data.matsugitFit;
   if (fit && state.format === 'slides' && fit.base === state.bases.slides && state.revisions.slides === state.revision) {
     if (fitBase !== fit.base) { fitBase = fit.base; fitFindings = new Map(); }

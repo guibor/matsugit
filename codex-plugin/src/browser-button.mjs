@@ -68,10 +68,18 @@ export function browserButton({current, save, call}) {
     }
   }
   action.onclick = () => void run(true);
-  trigger.onclick = () => {
-    if (busy || dialog.open) return;
+  function open(confirm = false) {
+    if (busy || dialog.open || trigger.hidden || trigger.disabled) return;
     origin = current().path;
     action.textContent = 'Open in browser';
-    dialog.showModal(); void run();
-  };
+    dialog.showModal();
+    if (!confirm || current().dirty) { void run(); return; }
+    link.hidden = true; action.hidden = false;
+    $('browser-cancel').textContent = 'Cancel';
+    status.textContent = 'Open this file in a local browser workspace to try video playback?';
+    action.focus();
+  }
+  trigger.onclick = () => open();
+  // A preview frame may request the dialog, never launch a browser or save.
+  return () => open(true);
 }

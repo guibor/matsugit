@@ -67,6 +67,35 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
   let presenting = !!position.singleSlide;
   document.documentElement.classList.toggle('matsugit-editable-slide',format==='slides' && !presenting);
   const post = data => parent.postMessage({...data, matsugitPreview: token}, '*');
+  for (const video of document.querySelectorAll('video')) {
+    const note = document.createElement('div');
+    note.className = 'matsugit-video-notice';
+    note.setAttribute('role', 'status');
+    note.textContent = 'This view could not play the video. ';
+    if (position.offerBrowser) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Open in browser';
+      button.onclick = () => post({videoBrowser:true});
+      note.append(button);
+    } else {
+      note.append('Check the file and browser codec support.');
+    }
+    const failed = () => {
+      if (!note.isConnected) video.after(note);
+    };
+    video.addEventListener('error', failed);
+    video.addEventListener('loadeddata', () => note.remove());
+    // A <source> failure doesn't bubble to the player. Reveal also lazy-loads
+    // videos, so do not mistake an off-screen data-src for a broken file.
+    for (const source of video.querySelectorAll('source')) {
+      source.addEventListener('error', () => {
+        if (video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) failed();
+      });
+    }
+    if (video.error || (video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE &&
+        video.matches('[src],:has(source[src])'))) failed();
+  }
   window.addEventListener('message', event => {
     if (event.source !== parent || event.data?.matsugitPreview !== token) return;
     if (typeof event.data.presenting === 'boolean') {
@@ -186,7 +215,7 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
   }
   // Double-click text in the preview to put the cursor on it in the editor.
   document.addEventListener('dblclick', event => {
-    if (presenting || event.target.closest('a,button,.slide-menu,.controls')) return;
+    if (presenting || event.target.closest('a,button,video,.slide-menu,.controls')) return;
     const block = event.target.closest('li,td,th,p,blockquote,figcaption,h1,h2,h3,h4,h5,h6,[role="heading"]');
     const section = format === 'slides' ? event.target.closest('section') : null;
     const list = headings();
@@ -341,6 +370,11 @@ export function previewHtml(html, format, position, token = '', base = null) {
   const storage = parsed.createElement('script');
   storage.textContent = `(${ephemeralStorage.toString()})();`;
   parsed.head.prepend(storage);
+  if (parsed.querySelector('video')) {
+    const style = parsed.createElement('style');
+    style.textContent = '.matsugit-video-notice{flex:none;font:16px/1.4 system-ui;padding:6px 0}.matsugit-video-notice button{font:inherit;cursor:pointer;color:inherit;background:transparent;border:1px solid currentColor;border-radius:5px;padding:4px 10px}';
+    parsed.head.append(style);
+  }
   // Inside the workspace the storyline strip is the one place that counts and
   // navigates slides; the deck's own counter (which also counts the cover and
   // section slides), menu, progress bar and Document link would disagree with it.
