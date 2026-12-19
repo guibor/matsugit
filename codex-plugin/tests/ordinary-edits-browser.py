@@ -66,7 +66,10 @@ def exercise(page, frame):
     frame.locator('#story-browse-types').click()
     frame.locator('.gallery-card[data-recipe="comparison"]').click()
     assert 'Compare options against the same criteria' in draft() and disk.read_text() == original
-    frame.locator('button[data-layout="split"]').click()
+    # Inserting from Story already opens both panes. A second click would
+    # explicitly hide the preview and stop live rendering.
+    assert frame.locator('#split-view').get_attribute('aria-pressed') == 'true'
+    assert frame.locator('#source-pane').is_visible() and frame.locator('#preview-pane').is_visible()
     frame.locator('button[data-format="slides"]').click()
     example = frame.locator('.ff-option-placeholder')
     for text in ['Small pilot', 'Limited reach', 'Full launch', 'Higher cost']:
@@ -79,10 +82,12 @@ def exercise(page, frame):
         e.dispatch({selection:{anchor:p},scrollIntoView:true}); e.focus()}""")
     page.keyboard.insert_text('Consider uncertainty.')
     assert 'Consider uncertainty.\n\n#### Option B' in draft(), draft()
-    wait(frame, 'matsugitWorkspace.state.renderedRevision === matsugitWorkspace.state.revision && !matsugitWorkspace.state.rendering')
+    wait(frame, """matsugitWorkspace.state.renderedRevision === matsugitWorkspace.state.revision &&
+        !matsugitWorkspace.state.rendering && document.getElementById('preview-stale').hidden""")
     preview=frame.locator('#preview').element_handle().content_frame()
-    for label in ['Small pilot','Full launch','Consider uncertainty.']:
-        assert label in preview.locator('body').text_content()
+    rendered=preview.locator('.reveal .slides').text_content()
+    for label in ['Small pilot','Limited reach','Full launch','Higher cost','Consider uncertainty.']:
+        assert label in rendered, (label, rendered[:1000])
     frame.locator('#undo').click()
     assert 'Consider uncertainty.' not in draft() and '#### Option B' in draft()
     assert disk.read_text()==original

@@ -153,14 +153,18 @@ def restore(frame, page, before):
         wait(frame, '!document.querySelector("#story-list textarea")')
     if frame.evaluate('document.body.classList.contains("presenting")'):
         frame.locator('#present-exit').click()
+    if frame.locator('#preview-options').get_attribute('aria-expanded') == 'true':
+        page.keyboard.press('Escape')
     for panel, closer in (('more-panel', '#more'), ('check-panel', '#check-close')):
         if frame.evaluate(f'!document.getElementById("{panel}").hidden'):
             frame.locator(closer).click()
     state = json.loads(before)
     frame.evaluate('''([layout, format, mode]) => {
-      document.querySelector(`button[data-layout="${layout}"]`)?.click();
+      if (matsugitWorkspace.state.layout !== layout)
+        document.querySelector(`button[data-layout="${layout}"]`)?.click();
       document.querySelector(`button[data-format="${format}"]`)?.click();
       document.querySelector(`button[data-editor="${mode}"]`)?.click(); }''', [state['layout'], state['format'], state['mode']])
+    assert frame.evaluate('matsugitWorkspace.state.layout') == state['layout']
 
 
 SAVED = {'layout': 'split', 'format': 'slides', 'editor': 'visual'}
