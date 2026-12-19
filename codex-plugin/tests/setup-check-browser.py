@@ -114,6 +114,7 @@ class Replies:
     def __init__(self, origin, cursor):
         self.origin, self.cursor = origin, cursor
         self.mock = False
+        self.focus_session = None
         self.calls, self.held, self.real, self.outbound, self.forbidden = [], [], [], [], []
 
     def route(self, route):
@@ -136,6 +137,15 @@ class Replies:
             params = message['params']
             self.calls.append(params)
             name = params['name']
+            session = params.get('arguments', {}).get('session')
+            # The iframe may gain focus during load or on the first menu click.
+            # Stub only that one passive check, never dispatch it to Git.
+            if (not self.count() and self.focus_session is None and session
+                    and name == 'matsugit_action' and params['arguments'] == {
+                        'action': 'document-update', 'session': session}):
+                self.focus_session = session
+                route.fulfill(json=report_reply({'state': 'ready', 'result': {'incoming': False}}))
+                return
             if name == 'matsugit_doctor':
                 assert params['arguments'] == {}, params
                 if self.mock:
@@ -268,6 +278,7 @@ def exercise(browser, ready, mode, shots):
         open_setup(frame)
         expect(frame.locator('#setup-results')).to_be_visible(timeout=75000)
         assert len(replies.real) == 1, replies.real
+        assert replies.focus_session in (None, frame.evaluate('matsugitWorkspace.state.session'))
         result = replies.real[0]['result']
         assert not result.get('isError'), result
         report = result['structuredContent']

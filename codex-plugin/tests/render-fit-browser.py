@@ -123,7 +123,10 @@ with tempfile.TemporaryDirectory(prefix='matsugit-fit-test-') as tmp:
                  + ' && document.readyState === "complete" && !!document.querySelector(".ff-fold-toggle")')
             assert reading.locator('main .ff-document-claim').text_content().strip() == 'An updated claim'
             assert 'Private notes' not in reading.locator('main').inner_text()
-            assert reading.locator('main li').count() == 24
+            # The compact table of contents is also a list inside main.
+            items = reading.locator('main li:not(nav li)').all_text_contents()
+            assert [text.strip() for text in items] == [
+                line.removeprefix('- ') for line in bullets.splitlines()], items
             toggle = reading.locator('.ff-fold-toggle').first
             assert toggle.get_attribute('aria-expanded') == 'false'
             assert reading.locator('main .ff-document-claim').is_hidden()

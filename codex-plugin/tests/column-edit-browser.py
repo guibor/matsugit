@@ -12,6 +12,15 @@ caret = 'matsugitWorkspace.editor.state.selection.main.head'
 
 
 def exercise(page, frame):
+    def undo_bullet():
+        frame.locator('#undo').click()
+        # CodeMirror groups adjacent input within 500 ms. If the host paused
+        # between Enter and typing, only the empty list marker can remain.
+        after = frame.evaluate(draft)
+        if after == original.replace('day.\n::::', 'day.\n- \n::::'):
+            frame.locator('#undo').click()
+        assert frame.evaluate(draft) == original, frame.evaluate(draft)
+
     for width in (800, 1500):
         page.set_viewport_size({'width': width, 'height': 860})
         helpers['wait'](frame, 'window.matsugitWorkspace?.state.rendered && '
@@ -39,8 +48,7 @@ def exercise(page, frame):
             frame.locator(f'[data-editor="{mode}"]').click()
             assert frame.evaluate(caret) == pos
             assert labels.count() == (2 if mode=='visual' else 0)
-        frame.locator('#undo').click()
-        assert frame.evaluate(draft) == original
+        undo_bullet()
         # Some first-time authors go straight to the visible Delivery bullet.
         bullet = frame.locator('.cm-line').filter(has_text='Same day.').last
         bullet.click()
@@ -55,8 +63,7 @@ def exercise(page, frame):
         regions = frame.locator('#preview').element_handle().content_frame().locator('.ff-comparison > .ff-region')
         assert regions.nth(0).locator('li').all_text_contents() == ['Same day.']
         assert regions.nth(1).locator('li').all_text_contents() == ['Same day.', 'Evening delivery.']
-        frame.locator('#undo').click()
-        assert frame.evaluate(draft) == original
+        undo_bullet()
         assert Path(frame.evaluate('matsugitWorkspace.state.path')).read_text() == original
     # With live preview paused, clicking the old right column must not move
     # an author who is typing into the left one.
