@@ -11,12 +11,23 @@ export function completeStoryModel(source, org = false) {
   return model;
 }
 
+// The title rail only needs the visible headings, not the whole story tree.
+export function storyHeadings(parsed) {
+  const blocks = [...parsed.blocks, ...parsed.unfinished].sort((a,b) => a.from-b.from);
+  let index = 0, end = 0;
+  return parsed.headings.filter(h => {
+    if (!h.topLevel || h.level > 3) return false;
+    while (blocks[index]?.from < h.from) end = Math.max(end, blocks[index++].to);
+    return h.from >= end;
+  });
+}
+
 // Positions, not heading text, identify nodes. Duplicate titles are ordinary.
 export function storyModel(source, org = false) {
   const parsed = structure(source, org);
   const blocks = [...parsed.blocks, ...parsed.unfinished];
   const outside = item => !blocks.some(b => item.from > b.from && item.from < b.to);
-  const headings = parsed.headings.filter(h => h.topLevel && h.level <= 3 && outside(h));
+  const headings = storyHeadings(parsed);
   const nodes = [], roots = [], stack = [];
   for (const heading of headings) {
     while (stack.length && stack.at(-1).level >= heading.level) stack.pop().end = heading.from;

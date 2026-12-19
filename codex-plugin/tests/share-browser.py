@@ -276,14 +276,14 @@ try:
         wait(frame, 'document.getElementById("share").textContent.trim() === "Building site" && document.getElementById("share").getAttribute("aria-busy") === "true"', 20)
         building.update(stage='published', pipeline_status='success', site_url=SITE)
         wait(frame, 'document.getElementById("share").textContent.trim() === "Shared"', 30)
-        assert 'Your deck is live' in frame.locator('#notice-text').inner_text()
+        assert 'Site deployed' in frame.locator('#notice-text').inner_text()
         frame.locator('#share').click()
-        settled('Live')
+        settled('Site deployed')
         assert [item.get_attribute('data-state') for item in frame.locator('#share-steps li').all()] == ['done', 'done', 'done']
         assert frame.locator('#share-links .share-open[data-link="slides"]').get_attribute('title') == links['slides']
         frame.locator('#share-links .share-open[data-link="slides"]').click()
         page.wait_for_function('(window.openedLinks || []).includes(' + json.dumps(links['slides']) + ')')
-        assert 'last verified' in frame.locator('#share-links').inner_text()
+        assert 'file not checked' in frame.locator('#share-links').inner_text()
         frame.locator('#share-close').click()
         edit('my wording', 'wording while CI runs')
         frame.locator('#save').click()

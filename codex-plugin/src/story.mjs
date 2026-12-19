@@ -4,6 +4,7 @@ import {undo, redo, isolateHistory} from '@codemirror/commands';
 import {Transaction} from '@codemirror/state';
 import {storyModel, titleRange, moveStory, adjacentMove, insertStory, insertClaim} from './story-model.mjs';
 import {storyMove} from './story-move.mjs';
+import {slideSelection} from './slide-selection.mjs';
 
 const $ = id => document.getElementById(id);
 function button(icon, name, run) {
@@ -20,6 +21,7 @@ export function storyView({editor, state, enabled, notice, sourceView, changed, 
   let browseAnchor = null;
   let dragFrame = null, dragPointer = null;
   const collapsed = new Set();
+  const updateSelection = slideSelection({editor, state, enabled, apply, notice, finish:finishEdit});
   const text = () => editor.state.doc.toString();
   const org = () => state.name.toLowerCase().endsWith('.org');
   const active = () => state.layout === 'story' && !document.body.classList.contains('presenting');
@@ -273,8 +275,7 @@ export function storyView({editor, state, enabled, notice, sourceView, changed, 
       control.setAttribute('aria-pressed',String(control.dataset.storySize === panel.dataset.storySize));
     list.replaceChildren();
     for (const kind of ['slide','section']) $(`story-add-${kind}`).disabled = !enabled();
-    const empty = model.slides.filter(n => n.empty).length;
-    $('story-count').textContent = `${model.slides.length} slides${empty ? ` / ${empty} empty` : ''}`;
+    updateSelection(source, model, org());
     $('story-empty').hidden = !!model.sections.length || !!model.slides.length;
     const selected = selectedNode();
     for (const node of model.nodes) {

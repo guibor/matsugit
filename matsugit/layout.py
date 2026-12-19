@@ -135,6 +135,10 @@ def divisions(block, group, item):
 def columns(block):
     """Support explicit columns and H4-delimited columns inserted by Emacs."""
     parts = divisions(block, 'columns', 'column')
+    # An authored 1:1 is a constraint, even though its HTML widths are the
+    # same as our fallback. Never infer permission to rebalance from pixels.
+    if all('width' not in dict(part['c'][0][2]) for part in parts):
+        block['c'][0][1].append('ff-flexible')
     for part in parts:
         part['c'][1] = body_headings(prepare_divisions(part['c'][1]))
         if 'width' not in dict(part['c'][0][2]):

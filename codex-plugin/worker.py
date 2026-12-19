@@ -20,7 +20,7 @@ def main():
     settings = config(source, overrides)
     with contextlib.redirect_stdout(sys.stderr):
         result = render(settings, Path(request['output']), request['text'],
-                        request.get('format', 'document'), request.get('base'))
+                        request.get('format', 'document'), request.get('base'), reopen=request.get('reopen', False))
     print(json.dumps(result))
 
 

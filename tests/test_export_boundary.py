@@ -82,7 +82,9 @@ import core
 original = core.run
 def run(argv, cwd=None, text=None):
     if len(argv) > 1 and argv[1] == 'render':
-        Path(cwd, argv[argv.index('--output')+1]).write_text('<html>synthetic</html>')
+        target = Path(cwd, argv[argv.index('--output')+1])
+        target.write_text('<html>' + ('<div class="reveal"><div class="slides"><section>synthetic</section></div></div>'
+            if target.name == 'slides.html' else '<main>synthetic</main>') + '</html>')
         return ''
     return original(argv, cwd, text)
 core.run = run

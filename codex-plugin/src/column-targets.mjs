@@ -1,12 +1,20 @@
 // Use the same authored divisions as the renderer, never a search for bullet text.
 export function columnGroups(parsed) {
   const groups = [];
-  for (const block of parsed.blocks) {
+  const blocks = [...parsed.blocks].sort((a,b) => a.from-b.from);
+  let firstHeading = 0;
+  for (const [index,block] of blocks.entries()) {
     if (!['columns','comparison'].includes(block.role)) continue;
-    const inside = b => b.from > block.from && b.to <= block.endFrom;
-    const children = parsed.blocks.filter(inside);
+    const children = [], headings = [];
+    for (let i=index+1; blocks[i]?.from < block.endFrom; i++) {
+      if (blocks[i].to <= block.endFrom) children.push(blocks[i]);
+    }
     if (children.some(b => ['columns','comparison'].includes(b.role))) continue;
-    const headings = parsed.headings.filter(h => h.level === 4 && inside(h));
+    while (parsed.headings[firstHeading]?.from <= block.from) firstHeading++;
+    for (let i=firstHeading; parsed.headings[i]?.from < block.endFrom; i++) {
+      const h = parsed.headings[i];
+      if (h.level === 4 && h.to <= block.endFrom) headings.push(h);
+    }
     const explicit = children.filter(b => b.role === 'column');
     const parts = explicit.length ? explicit.map(b => ({from:b.startEnd+1, end:b.endFrom,
       key:headings.find(h => h.from >= b.startEnd+1 && h.to <= b.endFrom)?.key || ''})) :

@@ -9,8 +9,19 @@ test('site links remain available without claiming that a pending or failed buil
       document: 'http://pages.example.invalid/deck.html',
       source: 'https://git.example.invalid/team/docs/-/blob/main/deck.md'}});
     assert.deepEqual(result.map(item => item.key), ['slides', 'document', 'source']);
-    assert.match(result[0].detail, stage === 'published' ? /last verified/ : stage === 'failed' ? /previous version/ : /not verified/);
+    assert.match(result[0].detail, stage === 'published' ? /file not checked/ : stage === 'failed' ? /previous version/ : /not verified/);
   }
+});
+
+test('a per-file build result never implies another output was built or is live', () => {
+  const receipt = {stage: 'pushed', built_outputs: {document: 'a'.repeat(64)}, links: {
+    document: 'https://pages.example.invalid/demo/', slides: 'https://pages.example.invalid/demo/slides.html'}};
+  const [slides, document] = publishedLinks(receipt);
+  assert.equal(document.detail, 'file built; deployment not verified');
+  assert.doesNotMatch(slides.detail, /file built/);
+  receipt.stage = 'published';
+  assert.match(publishedLinks(receipt)[0].detail, /not checked/);
+  assert.equal(publishedLinks(receipt)[1].detail, 'file built; site deployed');
 });
 
 test('links still reject credentials, script URLs and whitespace', () => {

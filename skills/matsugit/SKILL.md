@@ -225,6 +225,14 @@ bottom takeaways that the reference never stated.
 ## Render and check
 
 Use the same theme across the deck. Do not write CSS to fix one presentation.
+For two or three columns of unequal prose, leave the ratio unspecified so
+the renderer can try giving the taller column more room if it overflows.
+Use `columns 1:1` only when equal width is intentional. Check the rendered
+result. Never replace a requested layout or change facts to improve fit.
+For a shorter talk from a longer document, Story's slide count opens
+**Slides to present**. It sets `.skip-slide` on the chosen omissions, not a
+second source file. The omitted sections still appear in the document.
+
 For a slide with only a list or table, try `## Findings {.auto-layout}` when
 fit is tight. Compare layouts measures the actual rendering. Prefer a fitting
 layout that keeps all text visible. The author must choose any split or

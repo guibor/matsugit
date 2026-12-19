@@ -195,11 +195,13 @@ class OrgNormalizationTests(unittest.TestCase):
                              '[[file:not-an-asset.png]]\n#+end_agent-comment\n')
             setup_ci(config(source), 'github')
             run([os.sys.executable, '.matsugit-ci/build.py'], cwd=root)
+            self.assertIn('CI_HIDDEN_SENTINEL', (output/'source.org').read_text())
+            site = root/'.matsugit-ci/site/deck'
             for name in ('slides.html', 'index.html', 'source.md', 'source.org'):
-                text = (output/name).read_text()
+                text = (site/name).read_text()
                 self.assertIn('New Org evidence.', text)
                 self.assertNotIn('CI_HIDDEN_SENTINEL', text)
-            self.assertIn('href="https://example.invalid/edit/source.org"', (output/'index.html').read_text())
+            self.assertIn('href="https://example.invalid/edit/source.org"', (site/'index.html').read_text())
 
     def test_native_source_is_rebuildable_with_relocated_assets(self):
         with tempfile.TemporaryDirectory() as temp:

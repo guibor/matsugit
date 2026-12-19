@@ -87,6 +87,33 @@ try:
         wait(frame, '!document.getElementById("table-apply").disabled && document.getElementById("table-dialog").open')
         frame.locator('#table-close').click()
         frame.locator('[data-editor="visual"]').click()
+        # An ordinary edit higher up reuses this widget. Edit must still
+        # address the moved range, not the table's first offset.
+        wait(frame, 'document.querySelectorAll(".ff-visual-table table").length===1')
+        frame.evaluate("""() => {
+          const e=matsugitWorkspace.editor;
+          window.firstTable=document.querySelector('.ff-visual-table');
+          window.shiftAt=e.state.doc.toString().indexOf('accountable');
+          e.dispatch({selection:{anchor:shiftAt}});
+          e.dispatch({changes:{from:shiftAt,insert:'new '},selection:{anchor:shiftAt+4},userEvent:'input.type'});
+        }""")
+        assert frame.evaluate("firstTable===document.querySelector('.ff-visual-table')")
+        frame.locator('.ff-table-scroll td').nth(1).click()
+        wait(frame, '!document.getElementById("table-apply").disabled')
+        assert frame.evaluate('matsugitWorkspace.tables.rich.state.selection.$from.parent.textContent') == '12 days'
+        frame.locator('#table-close').click()
+        frame.evaluate("""() => {
+          const e=matsugitWorkspace.editor;
+          e.dispatch({changes:{from:shiftAt,to:shiftAt+4}});
+          window.boundary=e.state.doc.toString().indexOf('|');
+          e.dispatch({changes:{from:boundary,insert:'New paragraph.\\n\\n'}});
+        }""")
+        frame.locator('.ff-table-scroll td').nth(1).click()
+        wait(frame, '!document.getElementById("table-apply").disabled')
+        assert frame.evaluate('matsugitWorkspace.tables.rich.state.selection.$from.parent.textContent') == '12 days'
+        frame.locator('#table-close').click()
+        frame.evaluate("matsugitWorkspace.editor.dispatch({changes:{from:boundary,to:boundary+'New paragraph.\\n\\n'.length}})")
+        assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == original
         frame.locator('.ff-table-scroll td').nth(1).click()
         wait(frame, '!document.getElementById("table-apply").disabled')
         assert frame.locator('.ff-visual-table #table-dialog.table-inline').count() == 1

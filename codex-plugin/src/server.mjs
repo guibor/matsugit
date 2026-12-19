@@ -276,7 +276,7 @@ serveStdio(() => {
     }));
   server.registerTool('matsugit_preview', {description: 'Render an unsaved snapshot locally with the existing matsugit engine. Creates temporary output only; does not save or publish.', ...appOnly,
     inputSchema: z.object({text: z.string().max(MAX_SOURCE), name: z.string().optional(), theme: z.string().optional(), session: z.string().optional(),
-      format: z.enum(['document', 'slides']).optional(), base: z.string().optional()}), annotations: readOnly},
+      format: z.enum(['document', 'slides']).optional(), base: z.string().optional(), reopen:z.boolean().optional()}), annotations: readOnly},
     guard(async (args, context) => result(store.start(args, getResourcePath(context.mcpReq?._meta)))));
   server.registerTool('matsugit_preview_status', {description: 'Read render progress and completed preview for the opened document.', ...appOnly,
     inputSchema: z.object({job: z.string(), session: z.string().optional()}), annotations: readOnly},

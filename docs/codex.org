@@ -181,13 +181,18 @@ Ask Codex: "Open /absolute/path/deck.md in matsugit with a split slide preview."
 Alternatively choose the matsugit action for a supported file in Codex, or
 open the global matsugit workspace to start an unsaved draft.
 
-- =Markdown=: source only, with highlighting, undo, search and line wrapping.
+- =Write=: Markdown or Formatted, with undo, search and line wrapping.
 - =Story=: a full-width narrative editor; optional Preview sits alongside it.
-- =Render=: preview only.
-- =Split=: source and preview, with a draggable/keyboard-resizable divider.
+- =Preview=: rendered output only.
+- =Side by side= (split icon): source and preview, with a draggable/keyboard-resizable divider.
+- In a narrow panel, =Preview settings= groups theme, Live preview and Follow.
+- In Story, click the slide count to choose =Slides to present=. This edits
+  =.skip-slide= on Markdown headings in one undoable draft change. It never
+  includes the working material after the export boundary or hides a section
+  in the reading document.
 - =Document= / =Slides=: choose the rendered output independently of layout.
 - The selected slide is retained across preview refreshes when it still exists.
-- =Auto-update= (=Auto= before 0.26): render after a pause in editing. Refresh first checks the file for
+- =Live preview=: render after a pause in editing. Refresh first checks the file for
   external changes, then renders the latest source even with it off. Unsaved
   text or table edits are retained on conflict; no automatic overwrite occurs.
   A spinner, completion checkmark and brief notification acknowledge the action.
@@ -429,7 +434,7 @@ a timeout retains both versions for manual review or external merging.
 Both file-entrypoint and tool-opened workspaces poll for changes every three
 seconds, in addition to supported host notifications. Superseded renders are
 canceled; they cannot replace a newer preview. Clicking refresh during a render
-queues the latest draft, including when =Auto-update= is off.
+queues the latest draft, including when =Live preview= is off.
 The existing =Use incoming file= action also preserves a separate draft backup.
 The text editor uses UTF-8 and may normalize line endings when you explicitly save.
 Version 0.4.0 checkpoints drafts separately from Save, as described below.
@@ -854,7 +859,7 @@ render, no model call, nothing saved.
 Open it for the list. Each item names the slide and line, says what is wrong in
 plain words, and how to put it right:
 
-- =Show= moves the cursor to the line, opening =Split= if the editor is hidden.
+- =Show= moves the cursor to the line, opening =Side by side= if the editor is hidden.
 - A fix button (for example =Close the block=, =Add empty line=,
   =Change to takeaway=) edits the draft as one Undo step. It never saves.
 - =Ask AI= opens the existing slide request with the problem already written,
@@ -899,7 +904,7 @@ one selected instead of a second. With a table selected, =Chart from the
 selected table= wraps it without copying the data.
 
 Inserted text carries placeholders; type to replace the first and press Tab for
-the next. The picker switches a preview-only layout to =Split= so you see what
+the next. The picker switches a preview-only layout to =Side by side= so you see what
 was added. It refuses to add while a block above is unclosed, and says so.
 The names and text come from the same Python catalogue as =matsugit template=
 and the =/= list. Nothing is saved until you save.
@@ -925,8 +930,10 @@ Tab/Shift-Tab move between cells; select entire rows/columns and align columns
 from the toolbar. Paste a spreadsheet's tab-separated cells directly into the
 grid, including quoted multiline values. Formulas stay literal text; they never
 execute. Oversized pastes are rejected without replacing the current selection.
-Rendered Document/Slides previews stay output-only; edit in the source pane's
-Visual view or the table editor, not in the output iframe.
+In either preview, hover over a plain paragraph, bullet or claim and click the
+pencil to change its unique Markdown line. When the line is ambiguous, formatted,
+or no longer current, use Write. The preview never changes the file directly.
+Tables still use the table editor.
 =Apply= makes one undoable source change; it does not save the document.
 Simple tables remain pipe Markdown; merged/multiline cells use Pandoc grid
 Markdown, never a replacement block of HTML. =Save= remains explicit.

@@ -1,4 +1,5 @@
 import {parser} from '@lezer/markdown';
+import {TreeFragment} from '@lezer/common';
 
 export function headingKey(label) {
   return label.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -9,7 +10,36 @@ export function frontmatterLength(source) {
   return /^\uFEFF?(?:[ \t]*\r?\n)*---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(source)?.[0].length || 0;
 }
 
-export function structure(source, org = false) {
+// All editor consumers see the same immutable outline for one revision.
+// Never keep file contents in a shared server process between tool calls.
+export function outlineReader() {
+  let last;
+  return (source, org = false) => {
+    if (org === last?.org && source === last.source) return last.outline;
+    let fragments = [];
+    if (!org && last?.tree && source.length > 4096) {
+      const old = last.source;
+      let from = 0, toA = old.length, toB = source.length;
+      // Compare long unchanged runs in chunks, then locate the precise edit.
+      const step = 2048;
+      while (from+step <= Math.min(toA,toB) && old.slice(from,from+step) === source.slice(from,from+step)) from += step;
+      while (from < toA && from < toB && old.charCodeAt(from) === source.charCodeAt(from)) from++;
+      while (Math.min(toA,toB) >= from+step && old.slice(toA-step,toA) === source.slice(toB-step,toB)) {
+        toA -= step; toB -= step;
+      }
+      while (toA > from && toB > from && old.charCodeAt(toA-1) === source.charCodeAt(toB-1)) { toA--; toB--; }
+      fragments = TreeFragment.applyChanges(TreeFragment.addTree(last.tree), [{fromA:from, fromB:from, toA, toB}]);
+    }
+    const tree = org ? null : parser.parse(source, fragments);
+    const outline = parseStructure(source, org, tree);
+    last = {source, org, tree, outline};
+    return outline;
+  };
+}
+
+export const structure = typeof document === 'undefined' ? parseStructure : outlineReader();
+
+function parseStructure(source, org = false, tree = org ? null : parser.parse(source)) {
   const headings = [], literals = [], markers = [], blocks = [], breaks = [], exportEnds = [];
   const counts = new Map();
   const add = (from, to, level, label, topLevel = true) => {
@@ -48,7 +78,6 @@ export function structure(source, org = false) {
   }
   const frontmatter = frontmatterLength(source);
   if (frontmatter) literals.push({from: 0, to: frontmatter});
-  const tree = parser.parse(source);
   tree.iterate({enter(node) {
     if (node.name !== 'Document' && node.from < frontmatter) return false;
     // Lezer distinguishes HTML comments from HTML blocks. Fence examples in a
@@ -73,7 +102,7 @@ export function structure(source, org = false) {
     for (const [from, to] of omit) { label += source.slice(cursor, from); cursor = to; }
     label += source.slice(cursor, node.to);
     label = label.replace(/\s+\{[^{}]*\}\s*$/, '').trim();
-    if (typeof document !== 'undefined') {
+    if (typeof document !== 'undefined' && /[&<]/.test(label)) {
       const decoder = document.createElement('textarea'); decoder.innerHTML = label; label = decoder.value;
     }
     add(node.from, node.to, Number(match[1]), label, node.node.parent?.name === 'Document');
@@ -110,7 +139,8 @@ export function structure(source, org = false) {
     markers.push({from:match.index,role:'takeaway'});
   }
   // Hidden review requests must not become preview navigation targets.
-  const visible = headings.filter(h => !blocks.some(b => b.role === 'agent-comment' && h.from > b.from && h.from < b.to));
+  const comments = blocks.filter(b => b.role === 'agent-comment');
+  const visible = comments.length ? headings.filter(h => !comments.some(b => h.from > b.from && h.from < b.to)) : headings;
   counts.clear();
   for (const heading of visible) {
     const identity = `${heading.level}:${heading.key}`;

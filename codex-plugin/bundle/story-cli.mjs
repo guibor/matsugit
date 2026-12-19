@@ -1,4 +1,4 @@
-// ../../matsu-depth/codex-plugin/node_modules/@lezer/common/dist/index.js
+// node_modules/@lezer/common/dist/index.js
 var DefaultBufferLength = 1024;
 var nextPropID = 0;
 var Range = class {
@@ -1503,6 +1503,85 @@ function balanceRange(balanceType, children, positions, from, to, start, length,
   divide(children, positions, from, to, 0);
   return (mkTop || mkTree)(localChildren, localPositions, length);
 }
+var TreeFragment = class _TreeFragment {
+  /**
+  Construct a tree fragment. You'll usually want to use
+  [`addTree`](#common.TreeFragment^addTree) and
+  [`applyChanges`](#common.TreeFragment^applyChanges) instead of
+  calling this directly.
+  */
+  constructor(from, to, tree, offset, openStart = false, openEnd = false) {
+    this.from = from;
+    this.to = to;
+    this.tree = tree;
+    this.offset = offset;
+    this.open = (openStart ? 1 : 0) | (openEnd ? 2 : 0);
+  }
+  /**
+  Whether the start of the fragment represents the start of a
+  parse, or the end of a change. (In the second case, it may not
+  be safe to reuse some nodes at the start, depending on the
+  parsing algorithm.)
+  */
+  get openStart() {
+    return (this.open & 1) > 0;
+  }
+  /**
+  Whether the end of the fragment represents the end of a
+  full-document parse, or the start of a change.
+  */
+  get openEnd() {
+    return (this.open & 2) > 0;
+  }
+  /**
+  Create a set of fragments from a freshly parsed tree, or update
+  an existing set of fragments by replacing the ones that overlap
+  with a tree with content from the new tree. When `partial` is
+  true, the parse is treated as incomplete, and the resulting
+  fragment has [`openEnd`](#common.TreeFragment.openEnd) set to
+  true.
+  */
+  static addTree(tree, fragments = [], partial = false) {
+    let result = [new _TreeFragment(0, tree.length, tree, 0, false, partial)];
+    for (let f of fragments)
+      if (f.to > tree.length)
+        result.push(f);
+    return result;
+  }
+  /**
+  Apply a set of edits to an array of fragments, removing or
+  splitting fragments as necessary to remove edited ranges, and
+  adjusting offsets for fragments that moved.
+  */
+  static applyChanges(fragments, changes, minGap = 128) {
+    if (!changes.length)
+      return fragments;
+    let result = [];
+    let fI = 1, nextF = fragments.length ? fragments[0] : null;
+    for (let cI = 0, pos = 0, off = 0; ; cI++) {
+      let nextC = cI < changes.length ? changes[cI] : null;
+      let nextPos = nextC ? nextC.fromA : 1e9;
+      if (nextPos - pos >= minGap)
+        while (nextF && nextF.from < nextPos) {
+          let cut = nextF;
+          if (pos >= cut.from || nextPos <= cut.to || off) {
+            let fFrom = Math.max(cut.from, pos) - off, fTo = Math.min(cut.to, nextPos) - off;
+            cut = fFrom >= fTo ? null : new _TreeFragment(fFrom, fTo, cut.tree, cut.offset + off, cI > 0, !!nextC);
+          }
+          if (cut)
+            result.push(cut);
+          if (nextF.to > nextPos)
+            break;
+          nextF = fI < fragments.length ? fragments[fI++] : null;
+        }
+      if (!nextC)
+        break;
+      pos = nextC.toA;
+      off = nextC.toA - nextC.toB;
+    }
+    return result;
+  }
+};
 var Parser = class {
   /**
   Start a parse, returning a [partial parse](#common.PartialParse)
@@ -1551,7 +1630,7 @@ var StringInput = class {
 };
 var stoppedInner = new NodeProp({ perNode: true });
 
-// ../../matsu-depth/codex-plugin/node_modules/@lezer/highlight/dist/index.js
+// node_modules/@lezer/highlight/dist/index.js
 var nextTagID = 0;
 var Tag = class _Tag {
   /**
@@ -2175,7 +2254,7 @@ var classHighlighter = tagHighlighter([
   { tag: tags.punctuation, class: "tok-punctuation" }
 ]);
 
-// ../../matsu-depth/codex-plugin/node_modules/@lezer/markdown/dist/index.js
+// node_modules/@lezer/markdown/dist/index.js
 var CompositeBlock = class _CompositeBlock {
   static create(type, value, from, parentHash, end) {
     let hash = parentHash + (parentHash << 8) + type + (value << 4) | 0;
@@ -4164,7 +4243,35 @@ function headingKey(label) {
 function frontmatterLength(source) {
   return /^\uFEFF?(?:[ \t]*\r?\n)*---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(source)?.[0].length || 0;
 }
-function structure(source, org = false) {
+function outlineReader() {
+  let last;
+  return (source, org = false) => {
+    if (org === last?.org && source === last.source) return last.outline;
+    let fragments = [];
+    if (!org && last?.tree && source.length > 4096) {
+      const old = last.source;
+      let from = 0, toA = old.length, toB = source.length;
+      const step = 2048;
+      while (from + step <= Math.min(toA, toB) && old.slice(from, from + step) === source.slice(from, from + step)) from += step;
+      while (from < toA && from < toB && old.charCodeAt(from) === source.charCodeAt(from)) from++;
+      while (Math.min(toA, toB) >= from + step && old.slice(toA - step, toA) === source.slice(toB - step, toB)) {
+        toA -= step;
+        toB -= step;
+      }
+      while (toA > from && toB > from && old.charCodeAt(toA - 1) === source.charCodeAt(toB - 1)) {
+        toA--;
+        toB--;
+      }
+      fragments = TreeFragment.applyChanges(TreeFragment.addTree(last.tree), [{ fromA: from, fromB: from, toA, toB }]);
+    }
+    const tree = org ? null : parser.parse(source, fragments);
+    const outline = parseStructure(source, org, tree);
+    last = { source, org, tree, outline };
+    return outline;
+  };
+}
+var structure = typeof document === "undefined" ? parseStructure : outlineReader();
+function parseStructure(source, org = false, tree = org ? null : parser.parse(source)) {
   const headings = [], literals = [], markers = [], blocks = [], breaks = [], exportEnds = [];
   const counts = /* @__PURE__ */ new Map();
   const add = (from, to, level, label, topLevel = true) => {
@@ -4208,7 +4315,6 @@ function structure(source, org = false) {
   }
   const frontmatter = frontmatterLength(source);
   if (frontmatter) literals.push({ from: 0, to: frontmatter });
-  const tree = parser.parse(source);
   tree.iterate({ enter(node) {
     if (node.name !== "Document" && node.from < frontmatter) return false;
     if (["FencedCode", "CodeBlock", "HTMLBlock", "CommentBlock"].includes(node.name)) {
@@ -4235,7 +4341,7 @@ function structure(source, org = false) {
     }
     label += source.slice(cursor, node.to);
     label = label.replace(/\s+\{[^{}]*\}\s*$/, "").trim();
-    if (typeof document !== "undefined") {
+    if (typeof document !== "undefined" && /[&<]/.test(label)) {
       const decoder = document.createElement("textarea");
       decoder.innerHTML = label;
       label = decoder.value;
@@ -4272,7 +4378,8 @@ function structure(source, org = false) {
     blocks.push({ from: match.index, startEnd: match.index + match[0].length, to: end, role: "takeaway", syntax: "callout" });
     markers.push({ from: match.index, role: "takeaway" });
   }
-  const visible = headings.filter((h) => !blocks.some((b) => b.role === "agent-comment" && h.from > b.from && h.from < b.to));
+  const comments = blocks.filter((b) => b.role === "agent-comment");
+  const visible = comments.length ? headings.filter((h) => !comments.some((b) => h.from > b.from && h.from < b.to)) : headings;
   counts.clear();
   for (const heading2 of visible) {
     const identity = `${heading2.level}:${heading2.key}`;
@@ -4391,6 +4498,30 @@ function orgCheck(source) {
   });
   return findings;
 }
+function evidenceMismatch(lines, heading2) {
+  const rows = lines.filter((line) => /^\s*\|/.test(line.text));
+  if (rows.length !== 3 || rows[2].index !== rows[0].index + 2 || !/^\s*\|(?:\s*:?-{3,}:?\s*\|){3}\s*$/.test(rows[1].text)) return;
+  const cells = (line) => line.text.trim().slice(1, -1).split("|").map((s) => s.trim().replace(/^\*\*(.*)\*\*$/, "$1"));
+  if (!rows.every((row) => row.text.trim().endsWith("|"))) return;
+  const fields = cells(rows[0]).map((s) => s.toLowerCase());
+  const values = cells(rows[2]);
+  if (fields.length !== 3 || values.length !== 3 || !["metric", "actual", "target"].every((k) => fields.includes(k))) return;
+  const [label, actual, target] = ["metric", "actual", "target"].map((k) => values[fields.indexOf(k)]);
+  if (!/^[\p{L}][\p{L}\p{N} -]{0,60}$/u.test(label) || ![actual, target].every((v) => /^\d+(?:\.\d+)?%$/.test(v))) return;
+  const actualNumber = parseFloat(actual), targetNumber = parseFloat(target);
+  const metric = label.toLowerCase();
+  for (const line of [heading2, ...lines]) {
+    const statement = line.text.replace(/^#{2,3}\s+/, "").replaceAll("**", "").trim();
+    const match = /^([\p{L}][\p{L}\p{N} -]{0,60}?)\s+(?:reached|was|is|stands at|rose to|fell to)\s+(\d+(?:\.\d+)?%)(?:[.!]|\s+\{[^}]+\})?$/iu.exec(statement);
+    if (match && match[1].toLowerCase() === metric && parseFloat(match[2]) !== actualNumber)
+      return { line, text: label + " is " + match[2] + " here, but the table lists " + actual + " as actual and " + target + " as target." };
+    const comparison = /^([\p{L}][\p{L}\p{N} -]{0,60}?) (?:is |was |came in )?(above|below|cleared|exceeded) (?:the )?(\d+(?:\.\d+)?%) target[.!]?$/u.exec(statement.toLowerCase());
+    if (!comparison || ![metric, "we", "the pilot"].includes(comparison[1]) || parseFloat(comparison[3]) !== targetNumber) continue;
+    if (comparison[2] === "cleared" && !["accuracy", "coverage", "uptime", "completion rate"].includes(metric)) continue;
+    if (comparison[2] === "below" ? actualNumber >= targetNumber : actualNumber <= targetNumber)
+      return { line, text: "Check the conclusion against the table: " + label + " is " + actual + " with a target of " + target + "." };
+  }
+}
 function checkDeck(source, org = false, measured = []) {
   if (org) return orgCheck(source);
   const parsed = structure(source, false);
@@ -4452,9 +4583,8 @@ function checkDeck(source, org = false, measured = []) {
   const layout = settings["slide-layout"]?.value || "";
   const structured = layout === "structured", arranged = structured || layout === "title-claim";
   const blockStarts = new Set(blocks.map((block) => block.from));
-  const tops = parsed.headings.filter((heading2) => heading2.topLevel && heading2.level <= 2 && !blockStarts.has(heading2.from) && !enclosing(heading2.from)?.opaque);
   let number2 = 0;
-  for (const heading2 of tops) if (heading2.level === 2) heading2.number = ++number2;
+  const tops = parsed.headings.filter((heading2) => heading2.topLevel && heading2.level <= 2 && !blockStarts.has(heading2.from) && !enclosing(heading2.from)?.opaque).map((h) => h.level === 2 ? { ...h, number: ++number2 } : h);
   const where = (from) => {
     const heading2 = tops.findLast((item) => item.from <= from);
     return heading2?.level === 2 ? { slide: heading2.number, title: heading2.label } : { slide: null, title: heading2 ? heading2.label : "" };
@@ -4809,6 +4939,17 @@ function checkDeck(source, org = false, measured = []) {
     );
     const breaks2 = new Set(parsed.breaks.filter((item) => !enclosing(item.from)).map((item) => item.from));
     const counts = [0];
+    if (body.some((l) => /^\s*\|.*\bactual\b/i.test(l.text)) && !body.some((l) => breaks2.has(l.from))) {
+      const evidence = body.filter((line) => !line.literal && !hidden(line) && !FENCE.test(line.text) && !["source", "sources", "comment"].includes(enclosing(line.from)?.role));
+      const mismatch = evidenceMismatch(evidence, headingLine);
+      if (mismatch) add(
+        "evidence-mismatch",
+        "tip",
+        mismatch.line.from,
+        mismatch.text,
+        "Check that the text and the table describe the same measure and period."
+      );
+    }
     for (const line of body) {
       if (breaks2.has(line.from)) {
         counts.push(0);
@@ -4863,11 +5004,20 @@ function checkSummary(findings) {
 }
 
 // src/story-model.mjs
+function storyHeadings(parsed) {
+  const blocks = [...parsed.blocks, ...parsed.unfinished].sort((a, b) => a.from - b.from);
+  let index = 0, end = 0;
+  return parsed.headings.filter((h) => {
+    if (!h.topLevel || h.level > 3) return false;
+    while (blocks[index]?.from < h.from) end = Math.max(end, blocks[index++].to);
+    return h.from >= end;
+  });
+}
 function storyModel(source, org = false) {
   const parsed = structure(source, org);
   const blocks = [...parsed.blocks, ...parsed.unfinished];
   const outside = (item) => !blocks.some((b) => item.from > b.from && item.from < b.to);
-  const headings = parsed.headings.filter((h) => h.topLevel && h.level <= 3 && outside(h));
+  const headings = storyHeadings(parsed);
   const nodes = [], roots = [], stack = [];
   for (const heading2 of headings) {
     while (stack.length && stack.at(-1).level >= heading2.level) stack.pop().end = heading2.from;

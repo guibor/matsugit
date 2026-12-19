@@ -77,6 +77,14 @@ jobs:
           MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/check-browser.py
           python3 codex-plugin/tests/document-check-browser.py
           MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/document-check-browser.py
+      - name: Draft editing and presentation selection in both panels
+        env:
+          MATSUGIT_STANDARD_MCP: '1'
+        run: |
+          for test in compact-workspace preview-edit slide-selection edit-latency; do
+            python3 "codex-plugin/tests/$test-browser.py"
+            MATSUGIT_TEST_HOST=cursor python3 "codex-plugin/tests/$test-browser.py"
+          done
       - name: Native VS Code editor and save/review contract
         run: |
           curl --fail --silent --show-error --location https://update.code.visualstudio.com/1.146.0/linux-x64/stable --output /tmp/vscode.tar.gz
@@ -88,6 +96,7 @@ jobs:
           MATSUGIT_TITLE_PDF=1 python3 -m unittest discover -s tests -p test_title_exports.py -v
           python3 -m unittest discover -s tests -p test_fixed_media.py -v
           python3 -m unittest discover -s tests -p test_automatic_fit.py -v
+          python3 -m unittest discover -s tests -p test_reading_browser.py -v
           python3 codex-plugin/tests/layout-edit-browser.py
           MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/layout-edit-browser.py
           python3 codex-plugin/tests/ordinary-edits-browser.py

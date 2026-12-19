@@ -1,8 +1,25 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {structure, headingTargets, headingKey, slideBoundaries} from '../src/structure.mjs';
+import {structure, headingTargets, headingKey, slideBoundaries, outlineReader} from '../src/structure.mjs';
 import {roleDescription} from '../src/role-help.mjs';
 import {preferences} from '../src/recovery.mjs';
+
+test('shared incremental outline agrees with a fresh parse through structural and ordinary edits', () => {
+  const read = outlineReader();
+  let source = '---\ntitle: Title\n---\n\n' +
+    '## Compare {#here}\n\n### Claim\n\n:::: columns\n#### Target\n\n- A\n- B\n\n#### Results\n\nEvidence.\n::::\n\n'.repeat(80);
+  assert.equal(read(source),read(source));
+  const edits = ['#', 'note', '\n---\n', '::: notes\n', '\n', '~~~\n', '\n~~~', '<!--', '-->', ''];
+  let seed = 173;
+  function next() { seed=(seed*16807)%2147483647; return seed; }
+  for (let n = 0; n < 60; n++) {
+    const start = next()%source.length;
+    source = source.slice(0,start) + edits[n%edits.length] + source.slice(start+next()%6);
+    assert.deepEqual(read(source),structure(source), 'edit '+n);
+  }
+  assert.deepEqual(read(source,true),structure(source,true));
+  assert.deepEqual(read(source),structure(source));
+});
 
 test('leading blank / BOM frontmatter and HTML examples never become semantic structure', () => {
   for (const prefix of ['\n', '\uFEFF\n \t\r\n', '']) {

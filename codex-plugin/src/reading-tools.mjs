@@ -3,11 +3,12 @@ import {createElement, X, ArrowUp, ArrowDown} from 'lucide';
 import {destinations, sectionReference} from './section-reference.mjs';
 import {structure} from './structure.mjs';
 import {storyModel, titleRange} from './story-model.mjs';
-import {ratioLine} from './insertions.mjs';
+import {ratioLine, ratioSelect} from './insertions.mjs';
 import {parser} from '@lezer/markdown';
 import {layoutControl} from './layout-edit.mjs';
 import {previewHtml} from './preview.js';
 import {recommendLayout} from './layout-ranking.mjs';
+import {previewTextChange} from './preview-text.mjs';
 
 function element(tag, label) {
   const el=document.createElement(tag);
@@ -104,6 +105,29 @@ export function phraseAction({editor,action,range,enabled,notice,ask}) {
   field.focus();
 }
 
+export function editRenderedText({editor,range,enabled,rect}) {
+  const {dlg,run}=popup(editor,enabled,'Edit text');
+  const field=element('textarea'), actions=element('footer');
+  field.setAttribute('aria-label','Preview text');
+  field.rows=Math.min(8,Math.max(2,Math.ceil(range.label.length/40)));
+  field.maxLength=1200;
+  field.value=range.label;
+  const apply=button('Apply',()=>run(()=>{
+    const changes=previewTextChange(range,field.value);
+    return changes && {changes,selection:{anchor:range.from+changes.insert.length}};
+  }));
+  field.onkeydown=e=>{
+    if (e.key==='Enter' && !e.isComposing) { e.preventDefault(); apply.click(); }
+  };
+  actions.append(button('Cancel',()=>dlg.close()),apply);
+  dlg.append(field,actions);
+  dlg.showModal();
+  dlg.style.margin='0';
+  dlg.style.left=Math.max(6,Math.min(rect.left,innerWidth-dlg.offsetWidth-6))+'px';
+  dlg.style.top=Math.max(6,Math.min(rect.top-30,innerHeight-dlg.offsetHeight-6))+'px';
+  field.select();
+}
+
 export function editRenderedSlide({editor,from,enabled,notice,html}) {
   const source=editor.state.doc.toString();
   const slide=storyModel(source).slides.find(s=>s.from===from);
@@ -136,14 +160,15 @@ export function editRenderedSlide({editor,from,enabled,notice,html}) {
   const blocks=parsed.blocks.filter(b=>b.from>from && b.to<=slide.end);
   const privateBlock=node=>[...parsed.blocks,...parsed.unfinished].some(b=>
     b.from<node.to && b.to>node.from && (b.opaque || ['notes','source','sources','comment','agent-comment'].includes(b.role)));
-  const ratios=['1:2','1:1','2:1'];
   for (const b of blocks.filter(b=>b.role==='columns')) {
     if(privateBlock(b)) continue;
     const cols=blocks.filter(col=>col.role==='column' && col.from>b.from && col.to<b.to);
     const body=source.slice(b.startEnd,b.endFrom);
-    if ((cols.length || (body.match(/^####\s/gm)||[]).length)!==2) continue;
+    const count=cols.length || (body.match(/^####\s/gm)||[]).length;
+    if (![2,3].includes(count)) continue;
     const line=source.slice(b.from,b.startEnd);
     if (cols.some(col=>/\bwidth=/.test(source.slice(col.from,col.startEnd)))) {
+      if (count!==2) continue;
       const widths=cols.map(col=>/\swidth="?(\d+(?:\.\d+)?)%"?(?=\s|\})/.exec(source.slice(col.from,col.startEnd)));
       if(widths.some(m=>!m) || Math.abs(Number(widths[0][1])+Number(widths[1][1])-100)>.1) continue;
       field('Columns',widths[0][1],value=>widths.map((m,i)=>{
@@ -152,10 +177,11 @@ export function editRenderedSlide({editor,from,enabled,notice,html}) {
       }),[15,85,1,v=>v+'% / '+(100-v)+'%']);
       continue;
     }
-    const active=/(?:columns\s+|ratio[= ]+"?)([\d.]+:[\d.]+)/.exec(line)?.[1] || '1:1';
-    if (!ratios.includes(active) || ratioLine(line,'2:1')===ratioLine(line,'1:2')) continue;
-    field('Columns',ratios.indexOf(active),i=>({from:b.from,to:b.startEnd,insert:ratioLine(line,ratios[i])}),
-      [0,2,1,i=>ratios[i]]);
+    if (ratioLine(line,'2:1')===ratioLine(line,'1:2')) continue;
+    const select=ratioSelect(line,count), initial=select.value;
+    const label=element('label','Columns');
+    label.append(select); dlg.append(label);
+    edits.push(()=>initial===select.value ? null : {from:b.from,to:b.startEnd,insert:ratioLine(line,select.value)});
   }
   const tree=parser.parse(source);
   let images=0;

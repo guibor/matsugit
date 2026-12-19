@@ -76,11 +76,37 @@ class PreviewTests(unittest.TestCase):
         self.full = patch('matsugit.core.render').start()
         self.addCleanup(patch.stopall)
 
-    def render(self, text, base=None, format='slides'):
+    def render(self, text, base=None, format='slides', **kwargs):
         self.count += 1
         out = self.root / str(self.count)
-        result = preview.render(self.settings, out, text, format, base)
+        result = preview.render(self.settings, out, text, format, base, **kwargs)
         return out, result
+
+    def test_reopen_requires_complete_matching_source_assets_and_html(self):
+        image = self.root / 'illustration.svg'
+        image.write_text('<svg/>')
+        text = '## Test\n\nBefore\n\n![](illustration.svg)\n'
+        first, _ = self.render(text)
+        self.assertFalse(self.render(text, first, reopen=True)[1]['reused'])
+        self.full.side_effect = lambda settings, output, **kwargs: (output / 'slides.html').write_text('first version')
+        first, _ = self.render(text)
+        (first / 'slides.html').write_text('corrupt')
+        self.assertFalse(self.render(text, first, reopen=True)[1]['reused'])
+        (first / 'slides.html').write_text('first version')
+        same, result = self.render(text, first, reopen=True)
+        self.assertEqual(result['kind'], 'full')
+        self.assertTrue(result['reused'])
+        self.assertEqual((same / 'slides.html').read_text(), 'first version')
+        for new in (text.replace('Before','Different'),text+'\n'):
+            self.assertFalse(self.render(new, first, reopen=True)[1]['reused'])
+        image.write_text('<svg>changed</svg>')
+        self.assertFalse(self.render(text, first, reopen=True)[1]['reused'])
+        for broken in ['{"slots":', '[]']:
+            (first / 'preview.json').write_text(broken)
+            rebuilt, result = self.render(text, first, reopen=True)
+            self.assertFalse(result['reused'])
+            self.assertEqual((rebuilt / 'slides.html').read_text(), 'first version')
+        self.assertEqual(self.source.read_text(), 'Original file must remain untouched')
 
     def test_text_table_links_unicode_and_independent_branches(self):
         source = ('---\ntitle: Demo\nslide-layout: structured\n---\n\n## Stable\n\n'

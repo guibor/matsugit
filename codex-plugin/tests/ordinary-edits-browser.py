@@ -64,7 +64,7 @@ def exercise(page, frame):
     assert '## A better plan {#decision}' in draft()
     frame.locator('#story-add-slide').click()
     frame.locator('#story-browse-types').click()
-    frame.get_by_role('button',name='Compare options',exact=False).click()
+    frame.locator('.gallery-card[data-recipe="comparison"]').click()
     assert 'Compare options against the same criteria' in draft() and disk.read_text() == original
     frame.locator('button[data-layout="split"]').click()
     frame.locator('button[data-format="slides"]').click()

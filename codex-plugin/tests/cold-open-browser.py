@@ -54,6 +54,19 @@ with tempfile.TemporaryDirectory() as tmp:
                   f"editor {editor_ms} ms, first slide {observed['visible']:.0f} ms, "
                   f"transfer {observed['end']-observed['start']:.0f} ms ({observed['count']} calls, 150 ms simulated latency)")
             assert file.read_text() == source
+            if not legacy:
+                page.reload()
+                reopened = page.frames[1]
+                visible = reopened.frame_locator('#preview').locator('section.present h2', has_text='Order options')
+                visible.wait_for(timeout=120000)
+                assert reopened.evaluate('matsugitWorkspace.state.lastRefresh.reused')
+                print(f"Reopened same file: {page.evaluate('performance.now()'):.0f} ms including simulated transfer")
+                previous = reopened.evaluate('matsugitWorkspace.state.bases.slides')
+                reopened.locator('#refresh').click(modifiers=['Shift'])
+                h['wait'](reopened, f'!matsugitWorkspace.state.rendering && matsugitWorkspace.state.bases.slides !== {json.dumps(previous)}')
+                assert not reopened.evaluate('matsugitWorkspace.state.lastRefresh.reused')
+                visible.wait_for(timeout=120000)
+                assert file.read_text() == source
 
         h['session']({'MATSUGIT_TEST_SOURCE': str(file), 'MATSUGIT_TEST_OPEN_OPTIONS':
                       json.dumps(dict(layout='split', format='slides', editor='visual', autosave=False))},

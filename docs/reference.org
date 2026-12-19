@@ -69,7 +69,7 @@ remains the separate flow for a different target.
 See [[file:canonical-source.org][canonical source and Git synchronization]] for limits and CLI use.
 
 The local Codex plugin puts the source and both outputs in one workspace:
-=Markdown=, =Render= or =Split=, with =Document= and =Slides= previews. Edit with
+=Write=, =Story=, =Preview= or =Side by side=, with =Document= and =Slides= previews. Edit with
 CodeMirror, preview an unsaved draft, and save explicitly with file-version
 checks. The same matsugit renderer handles themes, tables, Mermaid and
 semantic slide blocks; previewing never publishes.

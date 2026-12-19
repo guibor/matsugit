@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from matsugit.core import Error, ResourceHTML, config, expand_runtime, git, inside, normalize, read_json, render, run, write_json
 from matsugit.publish import check_destination, identity, preflight, publish, setup_ci
+from matsugit.site_check import check_output
 
 
 class CoreTests(unittest.TestCase):
@@ -31,6 +32,31 @@ class CoreTests(unittest.TestCase):
         (self.root / "outside").symlink_to("/tmp")
         with self.assertRaises(Error):
             inside(self.root, "outside/file")
+
+    def test_pages_installs_the_same_runtime_and_checks_both_outputs(self):
+        setup_ci(config(self.source), 'gitlab')
+        installed = self.root / '.matsugit-ci'
+        runtime = Path(__file__).resolve().parents[1] / 'matsugit/runtime'
+        for file in runtime.iterdir():
+            if file.is_file() and not file.name.startswith('.'):
+                target = installed / 'runtime' / file.name.removesuffix('.gz')
+                self.assertTrue(target.is_file(), file.name)
+                if file.suffix != '.gz':
+                    self.assertEqual(target.read_bytes(), file.read_bytes(), file.name)
+        self.assertIn('.matsugit-ci/reports', (self.root / 'matsugit.gitlab-ci.yml').read_text())
+        html = self.root / 'slides.html'
+        with self.assertRaisesRegex(ValueError, 'Missing slides'):
+            check_output(html, 'slides')
+        for body in ['', '<html><main>Document</main></html>', '<html><section>Not a deck</section></html>',
+                     '<html><div class="reveal"><div class="slides"></div></div></html>',
+                     '<html><div class="reveal"><div class="slides"><section>Truncated']:
+            html.write_text(body)
+            with self.assertRaisesRegex(ValueError, 'Incomplete or wrong slides'):
+                check_output(html, 'slides')
+        html.write_text('<html>\r\n<div class="reveal"><div class="slides"><section>Test</section></div></div></html>')
+        self.assertEqual(check_output(html, 'slides'), hashlib.sha256(html.read_bytes()).hexdigest())
+        with self.assertRaisesRegex(ValueError, 'document'):
+            check_output(html, 'document')
 
     def test_config_precedence(self):
         write_json(self.root / "matsugit.json", {"theme": "project", "repo": "site"})
@@ -182,8 +208,16 @@ class RenderTests(CoreTests):
         with (out / "source.md").open("a") as stream:
             stream.write("\n## Web edit\n\nLatest revision from browser editor.\n")
         setup_ci(config(self.source), "github")
-        run([os.sys.executable, ".matsugit-ci/build.py"], cwd=self.root)
+        with patch.dict(os.environ, CI_COMMIT_SHA='b'*40):
+            run([os.sys.executable, ".matsugit-ci/build.py"], cwd=self.root)
         out = self.root / '.matsugit-ci/site/test'
+        key = hashlib.sha256(b'matsugit-site/test/source.md').hexdigest()
+        report = read_json(self.root / '.matsugit-ci/reports' / (key + '.json'))
+        self.assertEqual(report['revision'], 'b'*40)
+        self.assertEqual(report['source_key'], key)
+        self.assertEqual(report['outputs'], {kind: hashlib.sha256((out/name).read_bytes()).hexdigest()
+            for kind, name in [('slides','slides.html'),('document','index.html')]})
+        self.assertIn('matsugit-pocket-outline', (out/'index.html').read_text())
         for name in ("index.html", "slides.html"):
             self.assertIn("Latest revision from browser editor", (out / name).read_text())
         self.assertIn('href="https://example.invalid/edit"', (out / "index.html").read_text())

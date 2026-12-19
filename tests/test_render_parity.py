@@ -60,7 +60,9 @@ STUB = '''
 original_run = core.run
 def render_stub(argv, cwd=None, text=None):
     if len(argv) > 1 and argv[1] == 'render':
-        Path(cwd, argv[argv.index('--output') + 1]).write_text('<html>stub</html>')
+        target = Path(cwd, argv[argv.index('--output') + 1])
+        target.write_text('<html>' + ('<div class="reveal"><div class="slides"><section>stub</section></div></div>'
+            if target.name == 'slides.html' else '<main>stub</main>') + '</html>')
         return ''
     return original_run(argv, cwd, text)
 core.run = render_stub

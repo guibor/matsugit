@@ -1,7 +1,7 @@
 import {EditorState, StateEffect, StateField, Prec} from '@codemirror/state';
 import {Decoration, EditorView, ViewPlugin, WidgetType, keymap, showTooltip} from '@codemirror/view';
-import {editableHeading, formatProse, headingText} from './prose-edit.mjs';
-import {syntaxTree} from '@codemirror/language';
+import {editableHeading, formatProse, headingText, plainTyping} from './prose-edit.mjs';
+import {syntaxTree, syntaxTreeAvailable} from '@codemirror/language';
 import {parser, GFM} from '@lezer/markdown';
 import {createElement, Bold, Italic, Link, Pencil, Ellipsis, BookOpen, MessageSquarePlus, Sparkles, ExternalLink} from 'lucide';
 import {structure} from './structure.mjs';
@@ -175,14 +175,23 @@ class ExportBoundary extends WidgetType {
 
 class VisualTable extends WidgetType {
   constructor(table, actions) { super(); this.table=table; this.actions=actions; }
-  eq(other) { return this.table.source === other.table.source && this.table.from === other.table.from; }
+  eq(other) { return this.table.source === other.table.source && this.table.kind === other.table.kind; }
   toDOM(view) {
     const table=this.table, root=document.createElement('div'); root.className='ff-visual-table';
     root.setAttribute('contenteditable','false');
     const toolbar=document.createElement('div'), edit=document.createElement('button');
     edit.title='Edit table'; edit.setAttribute('aria-label','Edit table'); edit.append(createElement(Pencil));
     edit.disabled=!this.actions.enabled();
-    const open=cell=>{if(this.actions.enabled())this.actions.open(table,{mount:root,cell,measure:()=>view.requestMeasure()});};
+    const open=cell=>{
+      if (!this.actions.enabled() || !root.isConnected) return;
+      // Text typed above this widget moves it. Never reuse the original offset.
+      const from=view.posAtDOM(root), to=from+table.source.length;
+      if (view.state.doc.sliceString(from,to)!==table.source) {
+        this.actions.onError?.('The table changed. Reopen it from the latest draft.');
+        return;
+      }
+      this.actions.open({...table,from,to},{mount:root,cell,measure:()=>view.requestMeasure()});
+    };
     edit.onclick=()=>open(); toolbar.append(edit); root.append(toolbar);
     const body=document.createElement('div'); body.className='ff-table-scroll'; root.append(body);
     if (table.rows) {
@@ -220,10 +229,23 @@ export function visualExtensions(actions) {
   const build = state => {
     if (actions.isOrg()) return {decorations:Decoration.none,atomic:Decoration.none};
     const {tree,tables,frontmatter,exportEnd,comparisons}=model(state), decorations=[];
-    const active = node => state.selection.ranges.some(s=>s.from<=node.to && s.to>=node.from);
+    // Within this interval moving the caret reveals exactly the same markup.
+    // Track real syntax boundaries, including multi-line emphasis and quotes.
+    const caret = state.selection.main.head;
+    let lo = 0, hi = state.doc.length;
+    const bound = (from,to) => {
+      if (to < caret) lo=Math.max(lo,to+1);
+      else if (from > caret) hi=Math.min(hi,from-1);
+      else { lo=Math.max(lo,from); hi=Math.min(hi,to); }
+    };
+    const active = node => {
+      bound(node.from,node.to);
+      return state.selection.ranges.some(s=>s.from<=node.to && s.to>=node.from);
+    };
     for (const group of model(state).columns) {
       const parts=group.parts, labels=parts.length===3?['Left column','Middle column','Right column']:['Left column','Right column'];
       parts.forEach((p,index)=>{
+        bound(p.from,p.end-1);
         let line=state.doc.lineAt(p.from);
         while (!line.text.trim() && line.to+1<p.end) line=state.doc.line(line.number+1);
         if (line.from<p.end) decorations.push(Decoration.line({class:'ff-column-start',attributes:{
@@ -243,10 +265,12 @@ export function visualExtensions(actions) {
       decorations.push(Decoration.replace({widget:new DeckSettings(state.doc.sliceString(0,frontmatter)),block:true}).range(0,settingsEnd));
     else for(let line=1;line<=state.doc.lines && state.doc.line(line).from<frontmatter;line++)
       decorations.push(Decoration.line({class:'ff-visual-metadata'}).range(state.doc.line(line).from));
+    let tableIndex=0;
     tree.iterate({enter(node) {
       if (node.name==='Document') return;
       if (node.from<frontmatter || ['FencedCode','CodeBlock','HTMLBlock','Image'].includes(node.name)) return false;
-      if (tables.some(t=>node.from>=t.from && node.from<t.to)) return false;
+      while (tableIndex < tables.length && tables[tableIndex].to <= node.from) tableIndex++;
+      if (tables[tableIndex]?.from <= node.from) return false;
       const heading=/^(?:ATX|Setext)Heading([1-6])$/.exec(node.name);
       if (heading) {
         const line = state.doc.lineAt(node.from), title = headingText(line);
@@ -288,7 +312,7 @@ export function visualExtensions(actions) {
         decorations.push(Decoration.replace({widget:new Bullet()}).range(node.from,node.to));
     }});
     for(const table of tables) decorations.push(Decoration.replace({widget:new VisualTable(table,actions),block:true}).range(table.from,table.to));
-    return {decorations:Decoration.set(decorations,true),
+    return {tree,lo,hi,decorations:Decoration.set(decorations,true),
       atomic:Decoration.set(decorations.filter(d=>!d.value.spec.class),true)};
   };
   const field=StateField.define({
@@ -296,6 +320,18 @@ export function visualExtensions(actions) {
     update(value,tr) {
       let enabled=value.enabled;
       for(const effect of tr.effects) if(effect.is(visualMode)) enabled=effect.value;
+      if (enabled && value.enabled && tr.docChanged && !actions.isOrg() && value.tree===syntaxTree(tr.startState) &&
+          syntaxTreeAvailable(tr.startState) && syntaxTreeAvailable(tr.state) && plainTyping(tr)) {
+        const lo=tr.changes.mapPos(value.lo,-1), hi=tr.changes.mapPos(value.hi,1);
+        if (tr.newSelection.main.head>=lo && tr.newSelection.main.head<=hi) {
+          return {enabled,tree:syntaxTree(tr.state),lo,hi,
+            decorations:value.decorations.map(tr.changes), atomic:value.atomic.map(tr.changes)};
+        }
+      }
+      if (enabled && value.enabled && !tr.docChanged && value.tree === syntaxTree(tr.state) &&
+          tr.startState.selection.ranges.length===1 && tr.startState.selection.main.empty &&
+          tr.newSelection.ranges.length===1 && tr.newSelection.main.empty &&
+          tr.newSelection.main.head>=value.lo && tr.newSelection.main.head<=value.hi) return value;
       return enabled ? {enabled,...build(tr.state)} : {enabled,decorations:Decoration.none,atomic:Decoration.none};
     },
     provide:f=>EditorView.decorations.from(f,v=>v.decorations),
@@ -393,6 +429,7 @@ export function visualExtensions(actions) {
   return [field, selectionTools, Prec.highest(pickText), Prec.highest(keymap.of(bindings)), EditorState.transactionFilter.of(tr => {
     if (!tr.docChanged || !tr.startState.field(field).enabled || actions.isOrg()
         || tr.annotation(layoutControl) || !(tr.isUserEvent('input') || tr.isUserEvent('delete'))) return tr;
+    if (plainTyping(tr)) return tr;
     const changes = [];
     tr.changes.iterChanges((from,to,_a,_b,insert) => changes.push({from,to,insert:insert.toString()}));
     // Backspacing at the first letter or deleting at the last must not eat

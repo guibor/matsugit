@@ -67,6 +67,31 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
   let presenting = !!position.singleSlide;
   document.documentElement.classList.toggle('matsugit-editable-slide',format==='slides' && !presenting);
   const post = data => parent.postMessage({...data, matsugitPreview: token}, '*');
+  let temporary;
+  function undoEcho() {
+    if (temporary?.node.isConnected) temporary.node.data = temporary.original;
+    temporary = null;
+  }
+  window.addEventListener('message', event => {
+    const data=event.data;
+    if (event.source!==parent || data?.matsugitPreview!==token || data.base!==base || !Object.hasOwn(data,'echo')) return;
+    if (presenting || !data.echo) return undoEcho();
+    const {original,value}=data.echo;
+    if (typeof value!=='string' || value.length>1200 || typeof original!=='string') return;
+    if (temporary?.original!==original || !temporary?.node.isConnected) {
+      undoEcho();
+      const matches=[], walker=document.createTreeWalker(document.body,128);
+      while(walker.nextNode()) {
+        const start=walker.currentNode, node=start.nextSibling;
+        if (node?.nodeType===3 && node.data===original && /^ff-preview-start:ffp-\d+$/.test(start.data) &&
+            node.nextSibling?.nodeType===8 && node.nextSibling.data===start.data.replace('-start:', '-end:') &&
+            !node.parentElement.closest('table,pre,code,h1,h2,h3,h4,h5,h6,[role="heading"],.notes')) matches.push(node);
+      }
+      if (matches.length!==1) return;
+      temporary={node:matches[0],original};
+    }
+    temporary.node.data=value;
+  });
   for (const video of document.querySelectorAll('video')) {
     const note = document.createElement('div');
     note.className = 'matsugit-video-notice';
@@ -121,6 +146,7 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
     const patch = event.data.patch;
     try {
       if (patch.base !== base) throw Error('Preview revision changed');
+      undoEcho();
       // Reveal restores its pre-scroll HTML when the pane widens. Updating
       // only its temporary scroll DOM would silently undo the patch later.
       if (format === 'slides' && window.Reveal?.isScrollView?.() && patch.changes.length) {
@@ -212,6 +238,32 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
           !e.target.closest('section.present h2') || window.getSelection()?.toString()) return;
       post({editSlide:{base,heading:currentHeading()}});
     });
+  }
+  if (position.editText && token && base && !position.singleSlide) {
+    // Only offer a hint. The outer editor resolves the text independently
+    // and requires an explicit local action to open and apply a change.
+    let hovered = null;
+    const clear = () => {
+      if (hovered) post({previewText:null});
+      hovered = null;
+    };
+    document.addEventListener('pointerover', event => {
+      // previewHtml flattens annotation spans to comment pairs. Keep the
+      // theme's real paragraph and list structure intact, including on patches.
+      const slot = event.target.closest?.('p,li,h3,.ff-claim,.me-claim');
+      if (presenting || !slot || slot.childElementCount || slot.closest(
+        'a,button,table,pre,code,.notes,.speaker-notes,.slide-menu,.controls,h1,h2,[role="heading"]')) return clear();
+      if (slot === hovered) return;
+      if (![...slot.childNodes].some(n=>n.nodeType===8 && /^ff-preview-start:ffp-\d+$/.test(n.data))) return clear();
+      const text = slot.textContent.trim();
+      if (!text || text.length > 1200) return clear();
+      hovered = slot;
+      const {top,left,bottom} = slot.getBoundingClientRect();
+      post({previewText:{base,text,top,left,bottom}});
+    });
+    document.addEventListener('scroll',clear,true);
+    window.addEventListener('resize',clear);
+    window.addEventListener('hashchange',clear);
   }
   // Double-click text in the preview to put the cursor on it in the editor.
   document.addEventListener('dblclick', event => {
@@ -309,6 +361,10 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
         }
         const indices = slide ? Reveal.getIndices(slide) : position;
         Reveal.slide(indices.h || 0, indices.v || 0);
+        if (document.documentElement.classList.contains('matsugit-opening')) {
+          document.documentElement.classList.remove('matsugit-opening');
+          Reveal.layout();
+        }
         if (position.variant) {
           const current=Reveal.getCurrentSlide();
           delete current.dataset.ffComposition;
@@ -382,6 +438,10 @@ export function previewHtml(html, format, position, token = '', base = null) {
   if (format === 'slides') {
     const quiet = parsed.createElement('style');
     quiet.textContent = '.reveal .slide-number,.reveal .slide-menu-button,.reveal .progress,.reveal .footer .matsugit-document-link,.reveal .footer .folioforge-document-link{display:none!important}';
+    // Reveal's initial responsive scroll snapshot can contain an undefined
+    // slide index. Give it one ordinary layout before measuring a narrow pane.
+    parsed.documentElement.classList.add('matsugit-opening');
+    quiet.textContent += '.matsugit-opening .reveal{min-width:720px;visibility:hidden}';
     quiet.textContent += '@media(hover:hover){.matsugit-editable-slide :is(.columns>.column,.ff-comparison>.ff-region):hover{outline:1px solid currentColor;outline-offset:2px;cursor:text}}';
     if (position.editTargets) {
       parsed.documentElement.classList.add('matsugit-positioning');

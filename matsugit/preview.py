@@ -101,7 +101,7 @@ def fingerprint(settings, output, theme):
     # Immutable per plugin process, but also safe across a local renderer update.
     for root in (Path(__file__).parent / 'runtime', Path(__file__).parent / 'diagram_runtime', Path(__file__).parent):
         for p in root.glob('*'):
-            if p.is_file() and p.suffix in ('.py', '.css', '.js', '.mjs', '.json'):
+            if p.is_file() and p.suffix in ('.py', '.css', '.js', '.mjs', '.json', '.html', '.gz'):
                 files[str(p)] = hashlib.sha256(p.read_bytes()).hexdigest()
     executable = shutil.which(str(settings['quarto']))
     version = [(str(p), p.stat().st_size, p.stat().st_mtime_ns)
@@ -109,14 +109,31 @@ def fingerprint(settings, output, theme):
     return digest([files, settings['theme'], theme, str(settings['source']), str(settings['source_root']), version])
 
 
-def render(settings, output, text, format='document', base=None):
+def page_checksum(path):
+    if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+        return None
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def render(settings, output, text, format='document', base=None, *, reopen=False):
     if format not in ('document', 'slides'):
         raise core.Error('Unknown preview format')
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
     settings = dict(settings, handout=False, _preview_pandoc=pandoc_command(settings['quarto']))
     theme = core.install_theme(settings, output)
-    previous = core.read_json(Path(base) / 'preview.json') if base and (Path(base) / 'preview.json').is_file() else {}
+    previous = {}
+    if base:
+        manifest = Path(base) / 'preview.json'
+        try:
+            if not manifest.is_symlink() and manifest.is_file():
+                previous = core.read_json(manifest)
+        except (OSError, ValueError, core.Error):
+            pass  # Temporary preview data is disposable, unlike the draft.
     signature = fingerprint(settings, output, theme)
     cache = output / 'chart-cache'
     if previous.get('signature') == signature and (Path(base) / 'chart-cache').is_dir():
@@ -130,10 +147,28 @@ def render(settings, output, text, format='document', base=None):
     # A title patch is safe only while its anchor/attributes stay identical.
     # Auto-generated anchors, heading order and document TOCs still rebuild.
     annotated, snapshot = annotate(target, heading_slots=format == 'slides')
-    snapshot.update(signature=signature, format=format)
+    snapshot.update(signature=signature, format=format, source=digest(text))
+    page = 'slides.html' if format == 'slides' else 'index.html'
+    # The client has no patch base after reopening. Reuse full HTML only
+    # after normalizing assets and comparing the complete prepared snapshot.
+    reused = False
+    checksum = previous.pop('page_sha256', None)
+    if reopen and base and checksum and previous == snapshot:
+        cached = Path(base) / page
+        try:
+            if not cached.is_symlink() and cached.is_file() and cached.stat().st_size <= 20 * 1024 * 1024:
+                shutil.copyfile(cached, output / page)
+                reused = page_checksum(output / page) == checksum
+        except OSError:
+            pass
+        finally:
+            if not reused:
+                (output / page).unlink(missing_ok=True)
     can_patch = (previous.get('signature') == signature and previous.get('format') == format
-                 and previous.get('shape') == snapshot['shape'])
-    if can_patch:
+                 and previous.get('shape') == snapshot['shape'] and isinstance(previous.get('slots'), dict))
+    if reused:
+        kind = 'full'
+    elif can_patch and not reopen:
         changed = {key: value for key, value in snapshot['slots'].items()
                    if previous['slots'].get(key) != value}
         payload = {'changes': fragments(target, changed, settings['_preview_pandoc'])}
@@ -151,6 +186,8 @@ def render(settings, output, text, format='document', base=None):
                     _prepared=(theme, ast, display),
                     _transform=lambda value, fmt: annotated if fmt == format else value)
         kind = 'full'
+    if kind == 'full':
+        snapshot['page_sha256'] = checksum if reused else page_checksum(output / page)
     core.write_json(output / 'preview.json', snapshot)
     return {'theme': settings['theme'], 'themeInfo': settings.get('_resolved_theme'), 'kind': kind, 'format': format,
-            'changed': len(payload['changes']) if can_patch else None}
+            'reused': reused, 'changed': len(payload['changes']) if kind == 'patch' else None}

@@ -7,7 +7,8 @@ import {roleDescription} from './role-help.mjs';
 import {layoutControl} from './layout-edit.mjs';
 import {sectionActions} from './section-actions.mjs';
 import {headingCommand} from './heading-command.mjs';
-import {chartTypes, wrapElement, snippetTemplate, ratioLine, placeInsertion} from './insertions.mjs';
+import {plainTyping} from './prose-edit.mjs';
+import {chartTypes, wrapElement, snippetTemplate, ratioLine, ratioSelect, placeInsertion} from './insertions.mjs';
 
 const chartNames = {barh:'Horizontal bar',bar:'Vertical bar',line:'Line',stacked:'Stacked bar',stacked100:'100% stacked bar'};
 const recipes = {...__MATSUGIT_TEMPLATES__, ...Object.fromEntries(chartTypes.map((type, index) => ['chart-' + type,
@@ -38,11 +39,11 @@ class Marker extends GutterMarker {
 }
 
 class BlockLabel extends WidgetType {
-  constructor(item, org, from, to, line, count, adjustable) {
-    super(); Object.assign(this, {item, org, from, to, line, count, adjustable});
+  constructor(item, org, line, count, adjustable) {
+    super(); Object.assign(this, {item, org, line, count, adjustable});
   }
   eq(other) { return this.item.role === other.item.role && this.item.closing === other.item.closing &&
-    this.from === other.from && this.line === other.line && this.count === other.count && this.adjustable === other.adjustable; }
+    this.org === other.org && this.line === other.line && this.count === other.count && this.adjustable === other.adjustable; }
   toDOM(view) {
     const el = document.createElement('span');
     el.className = 'ff-block-label' + (this.item.closing ? ' ff-block-end' : '');
@@ -54,13 +55,12 @@ class BlockLabel extends WidgetType {
     }
     el.title = 'Structural label; use the markup toggle to edit the underlying syntax';
     if (this.item.role === 'columns' && !this.item.closing && this.adjustable) {
-      const select = document.createElement('select');
-      select.setAttribute('aria-label', 'Column proportions');
-      const current = /(?:columns\s+|ratio[= ]+"?)([\d.]+(?::[\d.]+)+)/.exec(this.line)?.[1] || (this.count === 3 ? '1:1:1' : '1:1');
-      const values = this.count === 3 ? ['1:1:1'] : ['1:1', '2:1', '1:2'];
-      if (!values.includes(current)) values.push(current);
-      for (const value of values) select.add(new Option(value, value, false, value === current));
-      select.onchange = () => view.dispatch({changes:{from:this.from,to:this.to,insert:ratioLine(this.line,select.value,this.org)},userEvent:'input',annotations:layoutControl.of(true)});
+      const select = ratioSelect(this.line, this.count);
+      select.onchange = () => {
+        if (!el.isConnected) return;
+        const {from,to,text} = view.state.doc.lineAt(view.posAtDOM(el));
+        if (text === this.line) view.dispatch({changes:{from,to,insert:ratioLine(text,select.value,this.org)},userEvent:'input',annotations:layoutControl.of(true)});
+      };
       el.append(select);
     }
     return el;
@@ -116,24 +116,43 @@ export function authoringExtensions({isOrg, enabled, onError = () => {}, referen
   }
   const semantic = ViewPlugin.fromClass(class {
     constructor(view) { this.build(view); }
-    update(update) { if (update.docChanged || update.selectionSet || update.transactions.some(t => t.effects.some(e => e.is(compactMarkup) || e.is(slideSeparators)))) this.build(update.view); }
+    update(update) {
+      const settings = update.transactions.some(t => t.effects.some(e => e.is(compactMarkup) || e.is(slideSeparators)));
+      if (settings) this.build(update.view);
+      else if (update.docChanged && !isOrg() && update.transactions.every(plainTyping)) {
+        this.markers = this.markers.map(update.changes);
+        this.decorations = this.decorations.map(update.changes);
+        this.atomic = this.atomic.map(update.changes);
+      } else if (update.docChanged) this.build(update.view);
+    }
     build(view) {
-      this.outline = parsed(view.state);
-      const lines = new Map(this.outline.markers.map(item => [view.state.doc.lineAt(item.from).from, item]));
+      const outline = parsed(view.state);
+      const lines = new Map();
+      const source = view.state.doc.toString();
+      for (const item of outline.markers) {
+        const from = item.from && source[item.from-1] !== '\n' ? view.state.doc.lineAt(item.from).from : item.from;
+        lines.set(from,item);
+      }
+      const boundaries = new Map();
+      for (const block of outline.blocks) {
+        boundaries.set(block.from,block);
+        if (block.endFrom != null) boundaries.set(block.endFrom,block);
+      }
       const marks = new RangeSetBuilder(), decorations = [];
-      if (view.state.field(separatorState)) for (const from of slideBoundaries(this.outline))
+      if (view.state.field(separatorState)) for (const from of slideBoundaries(outline))
         decorations.push(Decoration.line({class: 'ff-slide-boundary'}).range(view.state.doc.lineAt(from).from));
       for (const [from, item] of [...lines].sort((a, b) => a[0] - b[0])) {
         marks.add(from, from, new Marker(item.role, item.closing));
         decorations.push(Decoration.line({class: `ff-source-role ff-role-${roleGroup(item.role)}`}).range(from));
         if (view.state.field(compactState) && !['Section','Slide','Claim','Region'].includes(item.role)) {
           const line = view.state.doc.lineAt(from);
-          const block = this.outline.blocks.find(b => b.from === from || b.endFrom === from);
+          const block = boundaries.get(from);
           if (block && !block.opaque && block.role !== 'agent-comment') {
-            const body = view.state.doc.sliceString(block.startEnd, block.to);
-            const count = (body.match(isOrg() ? /^\s*#\+begin_(?:region|column)\b/gmi : /^####\s|^:{3,}\s+(?:\{\.column\b|column\b)/gm) || []).length;
+            const body = item.role === 'columns' && !item.closing ? view.state.doc.sliceString(block.startEnd, block.to) : '';
+            const divisions = body.match(isOrg() ? /^\s*#\+begin_(?:region|column)\b/gmi : /^:{3,}\s+(?:\{\.column\b|column\b)/gm);
+            const count = divisions?.length || body.match(/^####\s/gm)?.length || 0;
             const adjustable = !/\bwidth[= ]/.test(body) && [2,3].includes(count);
-            decorations.push(Decoration.replace({widget:new BlockLabel(item,isOrg(),from,line.to,line.text,count,adjustable)}).range(from,line.to));
+            decorations.push(Decoration.replace({widget:new BlockLabel(item,isOrg(),line.text,count,adjustable)}).range(from,line.to));
           }
         }
       }
@@ -141,13 +160,26 @@ export function authoringExtensions({isOrg, enabled, onError = () => {}, referen
       this.atomic = Decoration.set(decorations.filter(range => range.value.spec.widget), true);
     }
   }, {decorations: value => value.decorations});
-  return [compactState, separatorState, semantic,
+  // The gutter asks for folds on every visible line after a keystroke.
+  // Plain insertions can move existing boundaries but cannot add new ones.
+  const foldIndex = state => ({org:isOrg(), blocks:new Map(parsed(state).blocks.map(b =>
+    [b.from, {from:b.startEnd,to:b.to}]))});
+  const folds = StateField.define({
+    create:foldIndex,
+    update(value,tr) {
+      if (value.org !== isOrg()) return foldIndex(tr.state);
+      if (!tr.docChanged) return value;
+      if (value.org || !plainTyping(tr)) return foldIndex(tr.state);
+      const blocks=new Map();
+      for (const [pos,range] of value.blocks) blocks.set(tr.changes.mapPos(pos),
+        {from:tr.changes.mapPos(range.from),to:tr.changes.mapPos(range.to)});
+      return {org:false,blocks};
+    }
+  });
+  return [compactState, separatorState, folds, semantic,
     EditorView.atomicRanges.of(view => view.plugin(semantic)?.atomic || Decoration.none),
     gutter({class: 'ff-semantic-gutter', markers: view => view.plugin(semantic).markers}),
-    foldService.of((state, from) => {
-      const block = parsed(state).blocks.find(block => block.from === from);
-      return block ? {from: block.startEnd, to: block.to} : null;
-    }),
+    foldService.of((state, from) => state.field(folds).blocks.get(from) || null),
     EditorView.updateListener.of(update => {
       if (!enabled() || !update.docChanged || !update.transactions.some(t=>t.isUserEvent('input.type'))) return;
       const pos = update.state.selection.main.head, line = update.state.doc.lineAt(pos);

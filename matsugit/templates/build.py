@@ -1,7 +1,9 @@
 """Portable CI entry point, copied with the renderer into the publishing repo."""
 from pathlib import Path
 import html
+import os
 from core import config, render, read_json
+from site_check import check_build
 
 site = Path(__SITE_DIR__).resolve()
 # Publish only generated files, never the tracked originals or unused assets.
@@ -21,7 +23,9 @@ for manifest_file in sorted(manifests.values()):
     settings = config(source, {"theme": "theme", "themes_dir": str(source.parent)})
     settings['handout'] = bool(manifest.get('handout'))
     settings["source_root"] = source.parent
-    render(settings, public / source.parent.name, edit_url=manifest.get("edit_url"))
+    destination = public / source.parent.name
+    render(settings, destination, edit_url=manifest.get("edit_url"))
+    check_build(source, destination, settings['handout'], os.getenv('CI_COMMIT_SHA') or os.getenv('GITHUB_SHA'))
 links = ''.join(f'<li><a href="{p.parent.name}/index.html">{html.escape(p.parent.name)}</a></li>'
                 for p in sorted(manifests.values()))
 if links:

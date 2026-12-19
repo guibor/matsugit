@@ -1,5 +1,14 @@
 #+title: matsugit product requirements
 
+* Changed requirement: responsive authoring with one source (2026-12-19)
+Keep Write, Story and Preview distinct from Document and Slides. Allow
+unambiguous plain text edits from the preview, with one Undo and no direct
+file write. Let authors choose a subset of slides without duplicating a
+document. Keep explicit column ratios, slide types and title sizes stable.
+Try bounded width changes before shrinking overflowing prose. Distinguish
+fast local feedback from a confirmed render and a built file from a deployed
+site. Flag a clear claim/data disagreement for review, not automatic repair.
+
 * Changed requirement: playable local clips (2026-12-13)
 Size local MP4 and WebM players to the slide. When an embedded host refuses
 playback, offer a confirmed local browser handoff without auto-saving,

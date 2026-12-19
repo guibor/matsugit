@@ -190,6 +190,12 @@ export function tableDialog({editor, state, call, changed, notice, downloadFile,
     } catch(error) {if(!dialog.open)dialog.showModal();message(error.message);lock(false);}
   };
   return {open,atSelection,pending,snapshot,reset:clean,
+    sourceChanged() {
+      if (placement && current?.doc!==editor.state.doc) {
+        expand();
+        message('Document changed while the table was open. Table edits retained here.');
+      }
+    },
     detach(root) { if(placement?.mount===root) {expand();message('Table moved or the view changed; edits retained here.');} },
     restore:record=>{if(record)open(record,record);},
     preview(source) {

@@ -24,6 +24,13 @@ def exercise(page, frame):
     def write(source):
         frame.evaluate("""s=>{const e=matsugitWorkspace.editor;
             e.dispatch({changes:{from:0,to:e.state.doc.length,insert:s}})}""",source)
+    def live(enabled):
+        settings = frame.locator('#preview-options')
+        if not frame.locator('#auto').is_visible():
+            settings.click()
+        frame.locator('#auto').set_checked(enabled)
+        if settings.is_visible():
+            page.keyboard.press('Escape')
     def capture(name):
         if folder := os.environ.get('MATSUGIT_SCREENSHOTS'):
             Path(folder).mkdir(exist_ok=True, parents=True)
@@ -31,7 +38,7 @@ def exercise(page, frame):
     settled()
     assert preview().evaluate('Reveal.isScrollView()')
     expect_bullets(['Original pickup.', 'Original delivery.'])
-    frame.locator('#auto').uncheck()
+    live(False)
     edited = original.replace('Original pickup.', 'Collect at the counter.').replace(
         'Original delivery.', 'Choose a delivery window.')
     write(edited)
@@ -45,9 +52,15 @@ def exercise(page, frame):
     frame.locator('button[data-layout="render"]').click()
     helpers['wait'](preview(), '!Reveal.isScrollView()')
     expect_bullets(['Collect at the counter.', 'Choose a delivery window.'])
+    for _ in range(2):
+        frame.locator('#split-view').click()
+        helpers['wait'](preview(), 'Reveal.isScrollView()')
+        frame.locator('button[data-layout="render"]').click()
+        helpers['wait'](preview(), '!Reveal.isScrollView() && !!Reveal.getCurrentSlide()')
+        expect_bullets(['Collect at the counter.', 'Choose a delivery window.'])
     capture('current')
     # Auto-update, a burst of edits and both format switches, without saving.
-    frame.locator('#auto').check()
+    live(True)
     write(edited.replace('counter', 'front desk'))
     write(edited.replace('counter', 'pickup desk'))
     assert banner.is_visible()

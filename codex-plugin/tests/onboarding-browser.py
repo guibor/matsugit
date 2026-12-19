@@ -40,7 +40,7 @@ def session(extra_env, query, body, *, init_script=None):
             if init_script:
                 page.add_init_script(init_script)
             errors = []
-            page.on('pageerror', lambda error: errors.append(str(error)))
+            page.on('pageerror', lambda error: errors.append(error.stack or str(error)))
             page.goto(f'http://127.0.0.1:{ready["port"]}{query}')
             body(page, page.frames[1])
             assert not errors, errors

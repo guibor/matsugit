@@ -44,6 +44,36 @@ function orgCheck(source) {
   return findings;
 }
 
+// A local consistency prompt, not a fact checker. Match only one explicit
+// percentage row and a direct statement about that metric in the same section.
+function evidenceMismatch(lines, heading) {
+  const rows = lines.filter(line => /^\s*\|/.test(line.text));
+  if (rows.length !== 3 || rows[2].index !== rows[0].index + 2 ||
+      !/^\s*\|(?:\s*:?-{3,}:?\s*\|){3}\s*$/.test(rows[1].text)) return;
+  const cells = line => line.text.trim().slice(1,-1).split('|').map(s => s.trim().replace(/^\*\*(.*)\*\*$/, '$1'));
+  if (!rows.every(row => row.text.trim().endsWith('|'))) return;
+  const fields = cells(rows[0]).map(s => s.toLowerCase());
+  const values = cells(rows[2]);
+  if (fields.length !== 3 || values.length !== 3 || !['metric','actual','target'].every(k => fields.includes(k))) return;
+  const [label,actual,target] = ['metric','actual','target'].map(k => values[fields.indexOf(k)]);
+  if (!/^[\p{L}][\p{L}\p{N} -]{0,60}$/u.test(label) || ![actual,target].every(v => /^\d+(?:\.\d+)?%$/.test(v))) return;
+  const actualNumber = parseFloat(actual), targetNumber = parseFloat(target);
+  const metric = label.toLowerCase();
+  for (const line of [heading,...lines]) {
+    const statement = line.text.replace(/^#{2,3}\s+/, '').replaceAll('**','').trim();
+    const match = /^([\p{L}][\p{L}\p{N} -]{0,60}?)\s+(?:reached|was|is|stands at|rose to|fell to)\s+(\d+(?:\.\d+)?%)(?:[.!]|\s+\{[^}]+\})?$/iu.exec(statement);
+    if (match && match[1].toLowerCase() === metric && parseFloat(match[2]) !== actualNumber)
+      return {line, text:label + ' is ' + match[2] + ' here, but the table lists ' + actual + ' as actual and ' + target + ' as target.'};
+    const comparison = /^([\p{L}][\p{L}\p{N} -]{0,60}?) (?:is |was |came in )?(above|below|cleared|exceeded) (?:the )?(\d+(?:\.\d+)?%) target[.!]?$/u.exec(statement.toLowerCase());
+    if (!comparison || ![metric, 'we', 'the pilot'].includes(comparison[1]) || parseFloat(comparison[3]) !== targetNumber) continue;
+    // "Cleared" could mean a smaller error rate. Only infer direction for
+    // familiar higher-is-better measures, never arbitrary percentages.
+    if (comparison[2] === 'cleared' && !['accuracy','coverage','uptime','completion rate'].includes(metric)) continue;
+    if (comparison[2] === 'below' ? actualNumber >= targetNumber : actualNumber <= targetNumber)
+      return {line, text:'Check the conclusion against the table: ' + label + ' is ' + actual + ' with a target of ' + target + '.'};
+  }
+}
+
 export function checkDeck(source, org = false, measured = []) {
   if (org) return orgCheck(source);
   const parsed = structure(source, false);
@@ -103,10 +133,10 @@ export function checkDeck(source, org = false, measured = []) {
   // A rule directly under a colon-fence opener looks like a Setext heading to
   // the Markdown parser, but the authored opener is not a slide title.
   const blockStarts = new Set(blocks.map(block => block.from));
-  const tops = parsed.headings.filter(heading => heading.topLevel && heading.level <= 2
-    && !blockStarts.has(heading.from) && !enclosing(heading.from)?.opaque);
   let number = 0;
-  for (const heading of tops) if (heading.level === 2) heading.number = ++number;
+  const tops = parsed.headings.filter(heading => heading.topLevel && heading.level <= 2
+    && !blockStarts.has(heading.from) && !enclosing(heading.from)?.opaque)
+    .map(h => h.level === 2 ? {...h, number:++number} : h);
   const where = from => {
     const heading = tops.findLast(item => item.from <= from);
     return heading?.level === 2 ? {slide: heading.number, title: heading.label}
@@ -342,6 +372,13 @@ export function checkDeck(source, org = false, measured = []) {
       `This title is ${scope.heading.label.length} characters long and may not fit.`, 'Shorten it and move the detail into the claim under it.');
     const breaks = new Set(parsed.breaks.filter(item => !enclosing(item.from)).map(item => item.from));
     const counts = [0];
+    if (body.some(l => /^\s*\|.*\bactual\b/i.test(l.text)) && !body.some(l => breaks.has(l.from))) {
+      const evidence = body.filter(line => !line.literal && !hidden(line) && !FENCE.test(line.text)
+        && !['source','sources','comment'].includes(enclosing(line.from)?.role));
+      const mismatch = evidenceMismatch(evidence, headingLine);
+      if (mismatch) add('evidence-mismatch','tip',mismatch.line.from,mismatch.text,
+        'Check that the text and the table describe the same measure and period.');
+    }
     for (const line of body) {
       if (breaks.has(line.from)) { counts.push(0); continue; }
       if (line.literal || FENCE.test(line.text) || hidden(line) || /^\s*\|[\s|:-]*$/.test(line.text)) continue;

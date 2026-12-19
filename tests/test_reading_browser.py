@@ -9,14 +9,14 @@ import sys
 import tempfile
 
 
-@unittest.skipUnless(shutil.which('quarto') and importlib.util.find_spec('playwright'),
+@unittest.skipUnless(shutil.which(os.environ.get('QUARTO', 'quarto')) and importlib.util.find_spec('playwright'),
                      'needs Quarto and a Playwright Chromium installation')
 class ReadingTitleTests(unittest.TestCase):
     def test_document_title_outweighs_sections_on_screen_and_paper(self):
         from playwright.sync_api import sync_playwright
         source = Path(__file__).parent / 'fixtures/reading-title.md'
         with tempfile.TemporaryDirectory() as directory, sync_playwright() as p:
-            chrome = os.environ.get('CHROME') or p.chromium.executable_path
+            chrome = os.environ.get('CHROME') or os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE') or p.chromium.executable_path
             if not Path(chrome).is_file():
                 self.skipTest('no Chromium installed')
             subprocess.run([sys.executable, '-m', 'matsugit', 'render', str(source),

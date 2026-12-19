@@ -20,7 +20,9 @@ export function layoutEditAllowed(source, changes) {
         .some(p => p >= change.from && p < change.to && source[p] === '\n')) return false;
     }
   }
-  for (const heading of parsed.headings.filter(h => h.level === 4 && parsed.blocks.some(b => b.from < h.from && b.to > h.to))) {
+  for (const heading of parsed.headings) {
+    if (heading.level !== 4 || !changes.some(c => c.from <= heading.to && c.to >= heading.from)
+        || !parsed.blocks.some(b => b.from < heading.from && b.to > heading.to)) continue;
     const prefix = /^####[ \t]+/.exec(source.slice(heading.from, heading.to));
     if (prefix && changes.some(c => touches(c, heading.from, heading.from + prefix[0].length - 1)
       && !parsed.blocks.some(b => b.from < heading.from && b.to > heading.to && c.from <= b.from && c.to >= b.to))) return false;
@@ -29,16 +31,18 @@ export function layoutEditAllowed(source, changes) {
   const ordered = [...changes].sort((a,b) => a.from-b.from);
   for (const c of [...ordered].reverse()) next = next.slice(0,c.from) + c.insert + next.slice(c.to);
   const result = structure(next);
-  const mapped = pos => pos + ordered.filter(c => c.to <= pos).reduce((delta,c) => delta+c.insert.length-(c.to-c.from),0);
-  return result.unfinished.length <= parsed.unfinished.length && parsed.blocks.filter(b => b.endFrom !== undefined)
-    .every(b => ordered.some(c => c.from <= b.from && c.to >= b.to)
-      || result.blocks.some(n => n.role === b.role && n.from === mapped(b.from) && n.endFrom === mapped(b.endFrom)));
+  const byStart = new Map(result.blocks.map(block => [block.from, block]));
+  const mapped = pos => ordered.reduce((at,c) => c.to <= pos ? at+c.insert.length-(c.to-c.from) : at,pos);
+  return result.unfinished.length <= parsed.unfinished.length && parsed.blocks.every(b => {
+    if (b.endFrom === undefined || ordered.some(c => c.from <= b.from && c.to >= b.to)) return true;
+    const nextBlock = byStart.get(mapped(b.from));
+    return nextBlock?.role === b.role && nextBlock.endFrom === mapped(b.endFrom);
+  });
 }
 
-export function slideSpacing(source, position, compact) {
-  const parsed = structure(source);
-  const heading = parsed.headings.filter(h => h.level === 2 && h.topLevel && h.from <= position
-    && !parsed.blocks.some(b => b.from < h.from && b.to > h.to)).at(-1);
+export function slideSpacing(source, position, compact, parsed = structure(source)) {
+  const heading = parsed.headings.findLast(h => h.level === 2 && h.topLevel && h.from <= position
+    && !parsed.blocks.some(b => b.from < h.from && b.to > h.to));
   if (!heading) return null;
   const line = source.slice(heading.from, heading.to);
   if (!/^##\s/.test(line) || line.includes('\n')) return null;

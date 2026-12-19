@@ -215,13 +215,18 @@ export class WorkspaceStore {
     if (host && host !== owner) throw Error('Host file and workspace do not match; reopen the document.');
     return owner;
   }
-  start({text, theme, session, name = 'Untitled.md', format = 'document', base}, hostPath) {
+  start({text, theme, session, name = 'Untitled.md', format = 'document', base, reopen}, hostPath) {
     checkedText(text);
     if (!['document', 'slides'].includes(format)) throw Error('Unknown preview format.');
     if (theme && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(theme)) throw Error('Invalid theme name.');
     const owner = this.owner(session, hostPath);
     // Expired bases simply rebuild; never reuse another document's snapshot.
-    const previous = this.jobs.get(base);
+    // Revalidate a recent full preview for this exact file in the worker.
+    // Scratch buffers have no unique owner and must never share cache entries.
+    const warm = reopen && !base && owner && [...this.jobs.values()].findLast(j =>
+      j.owner === owner && j.format === format && j.state === 'ready' && j.kind === 'full' &&
+      Date.now() - j.created < 300_000);
+    const previous = warm || this.jobs.get(base);
     if (previous && previous.owner !== owner) throw Error('Unknown preview for this document.');
     const baseline = previous?.state === 'ready' && previous.format === format ? previous : null;
     if ([...this.jobs.values()].filter(j => j.state === 'rendering').length >= 2) throw Error('Two previews are already rendering; wait for one to finish.');
@@ -248,7 +253,7 @@ export class WorkspaceStore {
     job.child = child;
     let stderr = '', stdout = '';
     child.stdin.on('error', () => {});
-    child.stdin.end(JSON.stringify({path: source, output, text, format, base: baseline?.output, theme: theme || null}));
+    child.stdin.end(JSON.stringify({path: source, output, text, format, base: baseline?.output, reopen:!!warm, theme: theme || null}));
     child.stdout.on('data', chunk => { stdout = (stdout + chunk).slice(-10000); });
     child.stderr.on('data', chunk => {
       stderr = (stderr + chunk).slice(-16000);
@@ -292,7 +297,7 @@ export class WorkspaceStore {
     const job = this.jobs.get(id);
     if (!job || job.owner !== this.owner(session, hostPath)) throw Error('Unknown preview for this document.');
     return {job: id, state: job.state, phase: job.phase, error: job.error, theme: job.theme, themeInfo: job.themeInfo,
-      kind: job.kind, format: job.format, base: job.base, changed: job.changed,
+      kind: job.kind, format: job.format, base: job.base, changed: job.changed, reused: !!job.reused,
       ...(job.state === 'ready' && job.kind === 'full' ? {length: job.rendered[job.format].length, chunkSize} : {})};
   }
   chunk(id, format, offset, session, hostPath) {

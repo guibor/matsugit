@@ -6,6 +6,74 @@ import tempfile
 
 
 class AutomaticFitTests(unittest.TestCase):
+    def test_auto_columns_remeasure_and_respect_authors(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest('Playwright required')
+        runtime = Path(__file__).resolve().parents[1] / 'matsugit/runtime/fit.js'
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
+            page = browser.new_page()
+            page.set_content('''<style>
+              section {width:1100px;font:24px/1.3 Arial}
+              .columns {display:flex;align-items:start} p {margin:0}
+              .column {min-width:0}
+              </style><section class="auto-layout"><div class="ff-body">
+              <div class="columns ff-flexible"></div></div></section>
+              <script>
+              const slide=document.querySelector('section'),group=document.querySelector('.columns');
+              const text='The pilot compares two shifts with similar orders. ';
+              const widths=()=>[...group.children].map(p=>p.offsetWidth);
+              let height=1800;
+              window.Reveal={getConfig:()=>({width:1100,height}),isReady:()=>false};
+              </script>''')
+            page.add_script_tag(path=str(runtime))
+            for count in (2, 3):
+                baseline = page.evaluate("""n=>{
+                    group.replaceChildren();
+                    for(let i=0;i<n;i++){
+                      const part=document.createElement('div');part.className='column';
+                      part.style.width=100/n+'%';
+                      part.appendChild(document.createElement('p')).textContent=text.repeat(i===0?8:1);
+                      group.append(part);
+                    }
+                    return widths()
+                }""", count)
+                changed = page.evaluate('matsugitFit.fitSlide(slide);widths()')
+                self.assertGreater(changed[0], baseline[0])
+                self.assertEqual(len(set(changed[1:])), 1)
+                self.assertEqual(changed, page.evaluate('matsugitFit.fitSlide(slide);widths()'))
+                self.assertEqual('1', page.evaluate('slide.dataset.ffFitScale'))
+                for setup in ("group.classList.remove('ff-flexible')", "slide.classList.add('no-fit')",
+                              "group.firstChild.classList.add('fragment')", "height=65"):
+                    page.evaluate(setup)
+                    self.assertEqual(baseline, page.evaluate('matsugitFit.fitSlide(slide);widths()'))
+                    page.evaluate("""height=1800;slide.classList.remove('no-fit');
+                      group.classList.add('ff-flexible');group.firstChild.classList.remove('fragment')""")
+                page.evaluate("matsugitFit.fitSlide(slide);group.firstChild.firstChild.textContent=text")
+                self.assertEqual(baseline, page.evaluate('matsugitFit.fitSlide(slide);widths()'))
+                self.assertEqual('', page.evaluate('group.style.columnGap'))
+            for prefix in ('ff', 'me'):
+                initial = page.evaluate("""prefix=>{
+                  group.parentElement.className='me-body ff-fit-columns';
+                  group.className=prefix+'-columns ff-flexible';
+                  group.style.cssText='display:grid;grid-template-columns:1fr 1fr 1fr;gap:48px';
+                  for (const col of group.children) {
+                    col.className=prefix+'-column'; col.style.cssText='min-width:0';
+                  }
+                  group.lastChild.firstChild.textContent=text.repeat(7);
+                  return widths();
+                }""",prefix)
+                changed = page.evaluate('matsugitFit.fitSlide(slide);widths()')
+                self.assertGreater(changed[-1], initial[-1])
+                self.assertEqual(changed, page.evaluate('matsugitFit.fitSlide(slide);widths()'))
+                page.evaluate("group.classList.remove('ff-flexible')")
+                self.assertEqual(initial, page.evaluate('matsugitFit.fitSlide(slide);widths()'))
+                self.assertEqual('', page.evaluate('group.style.alignItems'))
+                self.assertEqual('1fr 1fr 1fr', page.evaluate('group.style.gridTemplateColumns'))
+            browser.close()
+
     def test_auto_composition_and_readability(self):
         try:
             from playwright.sync_api import sync_playwright
@@ -84,9 +152,11 @@ class AutomaticFitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / 'deck.md'
-            source.write_text('---\nslide-layout: structured\n---\n\n## Evidence and implications\n\n### A fixed claim\n\n:::: columns\n\n#### Evidence\n\n' +
-                              ('A considered statement about the evidence. ' * 10) +
-                              '\n\n#### Implications\n\nA short peer paragraph.\n\n::::\n')
+            example = ('\n\n#### Evidence\n\n' + 'A considered statement about the evidence. ' * 13 +
+                       '\n\n#### Implications\n\nA short peer paragraph.\n\n::::\n')
+            source.write_text('---\nslide-layout: structured\n---\n\n## Evidence and implications {.auto-layout}\n\n'
+                              '### A fixed claim\n\n:::: columns' + example +
+                              '\n## Locked widths {.auto-layout}\n\n:::: columns 1:1' + example)
             before = source.read_bytes()
             output = root / 'render'
             render(config(source, {'theme':'default'}), output, formats=('slides',))
@@ -95,9 +165,20 @@ class AutomaticFitTests(unittest.TestCase):
                 page = browser.new_page(viewport={'width':1440,'height':1000})
                 page.goto((output/'slides.html').as_uri())
                 page.wait_for_function('window.Reveal?.isReady() && !!window.matsugitFit?.fitAll')
+                page.evaluate('document.fonts.ready')
                 reports = page.evaluate('matsugitFit.fitAll().filter(Boolean)')
                 self.assertTrue(reports)
-                page.screenshot(path='/tmp/matsugit-auto-fit-rendered.png')
+                # Use the real Quarto CSS, not just a test flex layout.
+                widths = page.evaluate('''() => {
+                    const slide = Reveal.getCurrentSlide();
+                    matsugitFit.fitSlide(slide);
+                    return [...slide.querySelectorAll('.ff-flexible > .column')].map(c=>c.offsetWidth)
+                }''')
+                self.assertEqual(len(widths), 2)
+                self.assertGreater(widths[0], widths[1])
+                self.assertEqual(0, page.locator('#locked-widths .ff-flexible').count())
+                self.assertEqual(2, page.locator('#locked-widths .column').count())
+                page.screenshot(path=str(root/'auto-fit-rendered.png'))
                 browser.close()
             browser_artifacts(output, root/'deck.pdf')
             self.assertTrue((root/'deck.pdf').read_bytes().startswith(b'%PDF-'))

@@ -6,6 +6,30 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {checkDeck, applyFix, checkSummary, rendererFinding, setupProblem, findingsForFormat} from '../src/check.mjs';
 
+test('explicit actual vs target inconsistencies point to the text without offering a rewrite', () => {
+  const table = '| Metric | Target | Actual |\n|---|---|---|\n| Coverage | 90% | 87% |';
+  const check = (claim, rows=table) => checkDeck('## Decision\n\n### '+claim+'\n\n'+rows+'\n')
+    .filter(f=>f.code==='evidence-mismatch');
+  for (const claim of ['Coverage reached 92%.','The pilot cleared the 90% target',
+    'Coverage is above the 90% target.', 'We exceeded the 90% target.']) {
+    const findings=check(claim);
+    assert.equal(findings.length,1,claim);
+    const [tip] = findingsForFormat(findings,'document');
+    assert.equal(tip.severity,'tip');
+    assert.equal(tip.line,3);
+    assert.match(tip.message,/87%/);
+    assert.match(tip.message,/90%/);
+    assert.equal(tip.fix,undefined);
+  }
+  for (const claim of ['Coverage reached 87.00%.','Coverage was below the 90% target',
+    'Other metric reached 92%.','The pilot did not exceed the 90% target',
+    'We exceeded the 80% target.', 'We need to raise coverage to 92%.']) assert.deepEqual(check(claim),[]);
+  for (const rows of [table+'\n| Reliability | 90% | 96% |', table.replace('87%', '87 ms'),
+    '~~~\n'+table+'\n~~~','::: notes\n'+table+'\n:::','::: agent-comment\n'+table+'\n:::',
+    '---\n\n'+table,'## New section\n\n'+table]) assert.deepEqual(check('Coverage is 92%.',rows),[]);
+  assert.deepEqual(check('The pilot cleared the 90% target',table.replace('Coverage','Error rate')),[]);
+});
+
 test('reading mode excludes slide fit and density, not document structure errors', () => {
   const findings = ['rendered-fit','slide-dense','title-long','table-dense','slide-empty','title-continued','block-open','renderer','block-name'].map(code=>({code}));
   assert.deepEqual(findingsForFormat(findings, 'document').map(f=>f.code), ['block-open','renderer','block-name']);

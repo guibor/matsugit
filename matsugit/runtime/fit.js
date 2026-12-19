@@ -92,14 +92,61 @@
       overflow, overlap, broken: [...slide.querySelectorAll('img')].some(el => shown(el) && el.complete && !el.naturalWidth)};
   }
   const applied = new WeakMap();
-  const fixed = 'h1,h2,h3,h4,h5,h6,.ff-division-heading,.ff-claim,.takeaway,.ff-takeaway,.source,.notes,.ff-media,svg,pre,.ff-relation,.ff-callout-number';
+  const fixed = 'h1,h2,h3,h4,h5,h6,.ff-division-heading,.me-division-heading,.ff-claim,.takeaway,.ff-takeaway,.source,.notes,.ff-media,svg,pre,.ff-relation,.ff-callout-number';
   function reset(slide) {
     for (const [el, properties] of applied.get(slide) || []) for (const [name, value, priority] of properties)
       value ? el.style.setProperty(name, value, priority) : el.style.removeProperty(name);
     applied.delete(slide);
   }
-  const fitBody='.ff-body,.auto-layout > .me-body';
-  function fitSize(slide) {
+  const fitBody='.ff-body,.auto-layout > .me-body,.me-body.ff-fit-columns';
+  const columnGroup=':is(.columns,.ff-columns,.me-columns)';
+  // Try a bounded set of proportions before reducing type. Never balance
+  // matched rows independently or trade one overflowing region for another.
+  function balance(slide, body, report, set) {
+    const groups = body.querySelectorAll(':scope > ' + columnGroup);
+    if (groups.length !== 1 || !groups[0].classList.contains('ff-flexible') ||
+        groups[0].querySelector(columnGroup + ', .ff-media, img, svg, iframe, video, pre, canvas, table, .fragment, .math, .ff-canvas')) return false;
+    const parts = [...groups[0].children];
+    if (![2,3].includes(parts.length) || parts.some(el => !el.matches('.column,.ff-column,.me-column') || !shown(el))) return false;
+    const css = getComputedStyle(groups[0]);
+    const grid = css.display === 'grid';
+    // A grid stretches each item to the row height, masking the actual difference.
+    if (grid) set(groups[0], 'align-items', 'start');
+    const heights = parts.map(p => p.offsetHeight);
+    const tallest = Math.max(...heights), to = heights.indexOf(tallest);
+    if (heights.filter(h => h > tallest * .8).length !== 1) return false;
+    const use = widths => grid
+      ? set(groups[0], 'grid-template-columns', widths.map(w => 'minmax(0,' + w + 'fr)').join(' '))
+      : parts.forEach((el, i) => set(el, 'width', widths[i] + '%'));
+    const crowded = report.overflow || report.overlap;
+    if (grid || (css.display === 'flex' && ['row','row-reverse'].includes(css.flexDirection))) {
+      if ((parseFloat(css.columnGap) || 0) < 28) set(groups[0], 'column-gap', '28px');
+    } else if (css.display === 'inline' && parts.every(p => getComputedStyle(p).display === 'inline-block')) {
+      // Quarto also emits adjacent inline-blocks with no gap between them.
+      for (const p of parts.slice(0,-1)) {
+        if (parseFloat(getComputedStyle(p).paddingInlineEnd) < 28) {
+          set(p, 'box-sizing', 'border-box');
+          set(p, 'padding-inline-end', '28px');
+        }
+      }
+    } else return false;
+    let best, height = tallest;
+    for (const width of parts.length === 2 ? [55,60,65] : [38,42,46]) {
+      const trial = parts.map((_,i) => i === to ? width : (100 - width)/(parts.length - 1));
+      use(trial);
+      const size = Math.max(...parts.map(p => p.offsetHeight));
+      if (size >= height || parts.some(p => p.clientWidth < 250 || p.scrollWidth > p.clientWidth + 2)) continue;
+      const result = measure(slide, false);
+      if (!result || (!crowded && result.overflow) || result.overlap || result.broken) continue;
+      if (!crowded && size > tallest * .88) continue;
+      best = trial;
+      height = size;
+      if (crowded && !result.overflow) break;
+    }
+    if (best) use(best);
+    return !!best;
+  }
+  function fitSize(slide, tryWidths = true) {
     if (!slide || !shown(slide) || !slide.querySelector(fitBody)) return measure(slide);
     reset(slide);
     const saved = new Map();
@@ -113,8 +160,16 @@
     let report = check();
     slide.dataset.ffFitScale = '1';
     slide.dataset.ffFitSpacing = 'normal';
-    if (!report || (!report.overflow && !report.overlap) || slide.matches('.no-fit,[data-fit="off"]')) return report;
+    if (!report || slide.matches('.no-fit,[data-fit="off"]')) return report;
     const body = slide.querySelector(fitBody);
+    const balanced = tryWidths && (report.overflow || report.overlap || slide.matches('.auto-layout'))
+      && balance(slide, body, report, set);
+    if (saved.size) {
+      applied.set(slide, saved);
+      if (!balanced) { reset(slide); saved.clear(); }
+      report = check();
+    }
+    if (!report || (!report.overflow && !report.overlap)) return report;
     const eligible = [...body.querySelectorAll('*')].filter(el => shown(el) && !el.closest(fixed));
     // Measure every baseline before changing styles, avoiding inherited double scaling.
     const metrics = eligible.filter(el => [...el.childNodes].some(node => node.nodeType === 3 && node.textContent.trim()))
@@ -168,6 +223,7 @@
     slide.dataset.ffFitSpacing = spacingStep ? 'compact' : 'normal';
     applied.set(slide, saved);
     slide.dataset.ffFitScale = String(scale);
+    if (balanced && (!report || report.overflow || report.overlap)) return fitSize(slide, false);
     return report && {...report, adjusted:true, scale, unresolved:report.overflow || report.overlap};
   }
   // Automatic composition is explicit. Never convert text to a disclosure,

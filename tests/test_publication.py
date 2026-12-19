@@ -51,6 +51,68 @@ class PublicationTests(unittest.TestCase):
                 result = p.status(self.source, check=True)
             self.assertEqual(result['stage'], expected)
 
+    def test_gitlab_first_deployment_does_not_hide_an_incomplete_pipeline(self):
+        p.record(self.source, self.plan, self.sha, 'pages')
+        for status, expected in [('running','building'),('failed','failed')]:
+            results = [[dict(sha=self.sha, ref='main', status=status)],
+                       [dict(status='success', sha=self.sha, environment=dict(name='pages'))], {}]
+            with patch.object(p, 'api', side_effect=results):
+                self.assertEqual(p.status(self.source, check=True)['stage'], expected)
+
+    def test_per_file_checks_require_current_native_job_revision_and_source(self):
+        source = 'matsugit-site/demo/source.md'
+        key = hashlib.sha256(source.encode()).hexdigest()
+        self.record(ci_layout='native', source_path=source, site_url='https://pages.example.invalid/')
+        pipeline = [dict(id=23, sha=self.sha, ref='main', status='success')]
+        job = dict(id=37, name='matsugit-pages', status='success', commit=dict(id=self.sha))
+        report = dict(version=1, revision=self.sha, source_key=key, outputs={'document': 'c'*64, 'slides':'d'*64})
+        for jobs, artifact, outcome in [
+                ([job], report, report['outputs']),
+                ([job], dict(report, revision='b'*40), None),
+                ([job], dict(report, source_key='e'*64), None),
+                ([job], dict(report, outputs={'document': 'c'*64, 'slides': 'bad'}), {'document': 'c'*64}),
+                ([job], Error('No artifact'), None),
+                ([dict(job, commit=dict(id='e'*40))], report, None),
+                ([job, job], report, None)]:
+            with patch.object(p, 'api', side_effect=[pipeline, jobs, artifact]) as provider:
+                result = p.status(self.source, check=True)
+            self.assertEqual(result.get('built_outputs'), outcome)
+            self.assertEqual(result['stage'], 'pushed')  # A file check does not verify deployment.
+            if outcome:
+                self.assertTrue(provider.call_args.args[2].endswith('/jobs/37/artifacts/.matsugit-ci/reports/'+key+'.json'))
+            self.assertNotIn(source, str(provider.call_args_list))
+        self.record(ci_layout='custom', source_path=source, site_url='https://pages.example.invalid/')
+        with patch.object(p, 'api', side_effect=[pipeline]) as provider:
+            self.assertNotIn('built_outputs', p.status(self.source, check=True))
+            self.assertEqual(provider.call_count, 1)
+
+    def test_topics_use_only_verified_files_from_the_matching_build_phase(self):
+        source = 'topics/sample/demo.md'
+        self.record(ci_layout='topics', source_path=source, site_url='https://pages.example.invalid/')
+        key = hashlib.sha256(source.encode()).hexdigest()
+        docs = dict(id=7, name='pages_docs', status='success', commit=dict(id=self.sha))
+        slides = dict(docs, id=8, name='pages_slides')
+        both = {'document': 'a'*64, 'slides': 'b'*64}
+        report = dict(version=3, sha=self.sha, verified_outputs={key: both}, pages=['Private build data'])
+        for status, jobs, artifact, expected, job in [
+                ('success', [docs, slides], report, both, 8),
+                ('failed', [docs, dict(slides, status='failed')], report, {'document':'a'*64}, 7),
+                ('failed', [docs, slides], report, both, 8),
+                ('success', [slides], dict(report, sha='c'*40), None, 8),
+                ('success', [slides], dict(report, verified_outputs={'other':both}), None, 8),
+                ('success', [slides], dict(report, version=2), None, 8),
+                ('success', [dict(slides, commit=dict(id='b'*40))], report, None, None)]:
+            pipeline = [dict(id=17, sha=self.sha, ref='main', status=status)]
+            with patch.object(p, 'api', side_effect=[pipeline, jobs, artifact]) as provider:
+                result = p.status(self.source, check=True)
+            self.assertEqual(result.get('built_outputs'), expected)
+            self.assertEqual(result['stage'], 'failed' if status == 'failed' else 'pushed')
+            self.assertNotIn('Private build data', str(result))
+            if job:
+                self.assertTrue(provider.call_args.args[2].endswith(f'/jobs/{job}/artifacts/.pages-build.json'))
+            else:
+                self.assertEqual(provider.call_count, 2)
+
     def test_github_checks_latest_deployment_not_historical_success(self):
         self.record(provider='github', project_url='https://github.com/example/docs')
         calls = [ {'workflow_runs':[{'head_sha':self.sha,'head_branch':'main','conclusion':'success'}]},

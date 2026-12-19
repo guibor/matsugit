@@ -1,6 +1,25 @@
 import {syntaxTree} from '@codemirror/language';
 import {isolateHistory} from '@codemirror/commands';
 
+// Only remap existing decorations for ordinary typing inside one plain prose
+// line. Formatting, heading edits, multi-line changes and pastes are reparsed.
+export function plainTyping(tr) {
+  const before=tr.startState, cursor=before.selection.main;
+  if (!tr.docChanged || !tr.isUserEvent('input.type') || !cursor.empty || before.selection.ranges.length!==1 ||
+      !tr.newSelection.main.empty || tr.newSelection.ranges.length!==1) return false;
+  const line=before.doc.lineAt(cursor.head);
+  if (cursor.head===line.from || !/^\p{L}[\p{L}\p{N} ,.'!?-]*$/u.test(line.text)) return false;
+  const node=syntaxTree(before).resolveInner(cursor.head,-1);
+  if (node.name!=='Paragraph' || node.firstChild || node.from!==line.from || node.to!==line.to) return false;
+  let valid=false, count=0;
+  tr.changes.iterChanges((from,to,_a,_b,insert)=>{
+    count++;
+    valid=from===cursor.head && to===from && [from,from+insert.length].includes(tr.newSelection.main.head) && insert.length<=32 &&
+      /^[\p{L}\p{N} ,.'!?-]+$/u.test(insert.toString());
+  });
+  return count===1 && valid;
+}
+
 export function headingText(line) {
   const prefix = /^ {0,3}#{1,6}[ \t]/.exec(line.text);
   if (!prefix) return null;

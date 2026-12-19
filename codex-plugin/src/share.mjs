@@ -20,12 +20,14 @@ export const shareLabel = label => BUTTON[label] || 'Share';
 // The places a shared deck can be opened, most useful first.
 export function publishedLinks(receipt) {
   const links = receipt?.links || {}, host = receipt?.provider === 'github' ? 'GitHub' : 'GitLab';
-  const siteDetail = receipt?.stage === 'published' ? 'last verified version'
+  const siteDetail = key => receipt?.built_outputs?.[key]
+    ? (receipt.stage === 'published' ? 'file built; site deployed' : 'file built; deployment not verified')
+    : receipt?.stage === 'published' ? 'site deployed; file not checked'
     : receipt?.stage === 'failed' || receipt?.deployment_error ? 'previous version, if available'
     : 'build not verified; may show an older version';
   return [
-    links.slides && {key: 'slides', label: 'Slides', detail: siteDetail, url: links.slides},
-    links.document && {key: 'document', label: 'Document', detail: siteDetail, url: links.document},
+    links.slides && {key: 'slides', label: 'Slides', detail: siteDetail('slides'), url: links.slides},
+    links.document && {key: 'document', label: 'Document', detail: siteDetail('document'), url: links.document},
     !links.slides && !links.document && links.site && {key: 'site', label: 'Site', detail: 'the project\'s website', url: links.site},
     links.source && {key: 'source', label: 'Source', detail: `on ${host}`, url: links.source},
     !links.source && links.project && {key: 'project', label: 'Project', detail: `on ${host}`, url: links.project},
@@ -124,7 +126,7 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
   // The three things sharing does, always in the same order, so the reader can
   // see what has happened and what the button will do next.
   const STEP = {save: ['Saved on this computer', 'Save your changes'], send: ['Sent to the project', 'Send to the project'],
-    site: ['The site shows it', 'The site updates']};
+    site: ['Site deployment confirmed', 'The site updates']};
   function paintSteps(steps) {
     const list = $('share-steps');
     list.hidden = !steps;
@@ -188,7 +190,10 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
   const destination = info => info.label || info.target || 'your project';
 
   const project = () => context?.label || (publication.receipt()?.project_url || '').split('/').slice(-2).join('/') || '';
-  const pending = receipt => !!receipt?.provider && ['pushed', 'building'].includes(receipt.stage) && !receipt.check_error && !receipt.gaveUp;
+  const builtWithoutDeployment = receipt => receipt?.provider === 'gitlab' && receipt.stage === 'pushed'
+    && receipt.pipeline_status === 'success' && !receipt.environment;
+  const pending = receipt => !!receipt?.provider && ['pushed', 'building'].includes(receipt.stage)
+    && !receipt.check_error && !receipt.gaveUp && !builtWithoutDeployment(receipt);
   // What the last share led to, from the stored receipt. Honest about unknowns.
   function outcome() {
     const receipt = publication.receipt() || {};
@@ -204,8 +209,10 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
     }
     if (!receipt.provider) paint({title: 'Sent', outcome: true, links, link: links.length ? null : link, linkLabel: label, steps: {...steps, site: 'unknown'},
       detail: 'Your changes are in the shared project. matsugit does not know whether this project has a website.'});
-    else if (receipt.stage === 'published') paint({title: 'Live', outcome: true, links, link: links.length ? null : link, linkLabel: 'Open the shared deck', steps: {...steps, site: 'done'},
-      detail: 'The site shows this version. You can pass the link on.'});
+    else if (receipt.stage === 'published') paint({title: 'Site deployed', outcome: true, links, link: links.length ? null : link, linkLabel: 'Open the shared deck', steps: {...steps, site: 'done'},
+      detail: 'The project reports this version deployed. Open the file to check it before forwarding the link.'});
+    else if (builtWithoutDeployment(receipt)) paint({title: 'Build complete', outcome: true, links, steps: {...steps, site: 'unknown'},
+      detail: 'The build passed. GitLab has not confirmed which version is on the site.'});
     else if (receipt.stage === 'failed') paint({title: 'Sent, but the site did not rebuild', outcome: true, links, steps: {...steps, site: 'failed'},
       link: receipt.pipeline_url || link, linkLabel: receipt.pipeline_url ? 'Open the failed build' : label,
       detail: 'Your changes are safe in the project. Its site build reported a failure; whoever looks after the project can see why.'});
@@ -232,7 +239,7 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
         if (dialog.open && showingOutcome) outcome();
         publication.update(); paintMenu();
         if (!pending(receipt)) {
-          if (!dialog.open && receipt?.stage === 'published') notice('Your deck is live. Open Share for the link.');
+          if (!dialog.open && receipt?.stage === 'published') notice('Site deployed. Open Share to check the links.');
           if (!dialog.open && receipt?.stage === 'failed') notice('Your changes were sent, but the project\'s site did not rebuild. Open Share for details.');
           return;
         }

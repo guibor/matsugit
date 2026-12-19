@@ -85,7 +85,7 @@ def status(source, check=False):
     if check:
         # A cached success is not current evidence after a failed refresh.
         value.update(stage='pushed', checked_at=now(), detail='Deployment not verified.')
-        for key in ('deployed_revision', 'pipeline_url', 'pipeline_status', 'pipeline_id', 'build_step', 'check_error'):
+        for key in ('deployed_revision', 'pipeline_url', 'pipeline_status', 'pipeline_id', 'build_step', 'check_error', 'built_outputs'):
             value.pop(key, None)
         try:
             inspect(value)
@@ -94,6 +94,12 @@ def status(source, check=False):
             value['detail'] = 'Pushed; provider status unavailable. No login or permission change was attempted.'
         # The Pages address does not depend on permission to inspect a deployment.
         details(value)
+        # A first Pages job may have deployed while a later job for the
+        # same revision is still building, or has failed.
+        if value.get('provider') == 'gitlab' and value['stage'] == 'published':
+            remaining = pipeline_stage(value.get('pipeline_status'))
+            if remaining in ('building', 'failed'):
+                value.update(stage=remaining, detail='A deployment was reported, but the full Pages pipeline has not succeeded.')
         if value['stage'] != 'published':
             value['stage'] = pipeline_stage(value.get('pipeline_status'))
         if value['stage'] != 'building':
@@ -178,13 +184,54 @@ def details(value):
             return
         validate(provider, host, project)
         endpoint = 'repos/' + project if provider == 'github' else 'projects/' + quote(project, safe='')
+        if provider == 'gitlab' and value.get('pipeline_status') in ('running', 'pending') and value.get('pipeline_id'):
+            value['build_step'] = gitlab_step(provider, host, endpoint, {'id': value['pipeline_id']})
+        if provider == 'gitlab' and value.get('pipeline_status') in ('success', 'failed') and value.get('pipeline_id'):
+            try:
+                built = gitlab_outputs(host, endpoint, value)
+                if built:
+                    value['built_outputs'] = built
+            except (Error, ValueError, KeyError, TypeError, AttributeError):
+                pass  # Older templates and expired or inaccessible artifacts have no proof.
         if not value.get('site_url'):
             pages = api(provider, host, endpoint + '/pages')
             value['site_url'] = safe(pages.get('url' if provider == 'gitlab' else 'html_url'), site=True)
-        if provider == 'gitlab' and value.get('pipeline_status') in ('running', 'pending') and value.get('pipeline_id'):
-            value['build_step'] = gitlab_step(provider, host, endpoint, {'id': value['pipeline_id']})
     except Exception:
         pass
+
+
+def gitlab_outputs(host, endpoint, value):
+    """Only attest to files checked by this revision's build, not to live HTTP URLs."""
+    path = value.get('source_path')
+    layout = value.get('ci_layout')
+    if not path or layout not in ('native', 'topics') or value.get('document_url') or value.get('slides_url'):
+        return {}
+    jobs = api('gitlab', host, endpoint + f"/pipelines/{int(value['pipeline_id'])}/jobs?per_page=50")
+    key = hashlib.sha256(path.encode()).hexdigest()
+    for name in (('pages_slides', 'pages_docs') if layout == 'topics' else ('matsugit-pages',)):
+        matches = [job for job in jobs if job.get('name') == name and job.get('status') == 'success'
+                   and job.get('commit', {}).get('id') == value['revision']]
+        if not matches:
+            continue
+        if len(matches) != 1:
+            return {}
+        artifact = endpoint + f"/jobs/{int(matches[0]['id'])}/artifacts/"
+        if layout == 'topics':
+            # The second job re-verifies the documents as well as its own slides.
+            report = api('gitlab', host, artifact + '.pages-build.json')
+            if report.get('version') != 3 or report.get('sha') != value['revision']:
+                return {}
+            outputs = report.get('verified_outputs', {}).get(key, {})
+            kinds = ('document', 'slides') if name == 'pages_slides' else ('document',)
+        else:
+            report = api('gitlab', host, artifact + f'.matsugit-ci/reports/{key}.json')
+            if report.get('version') != 1 or report.get('source_key') != key or report.get('revision') != value['revision']:
+                return {}
+            outputs = report.get('outputs', {})
+            kinds = ('document', 'slides', 'handout')
+        return {kind: outputs[kind] for kind in kinds
+                if isinstance(outputs.get(kind), str) and re.fullmatch('[0-9a-f]{64}', outputs[kind])}
+    return {}
 
 
 def gitlab_step(provider, host, endpoint, run):

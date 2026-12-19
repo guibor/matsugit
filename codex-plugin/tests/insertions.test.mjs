@@ -29,7 +29,11 @@ test('snippet fields preserve literal braces and do not interpret selected conte
 });
 test('ratio controls preserve other attributes and native source', () => {
   assert.equal(ratioLine(':::: columns','2:1'),':::: columns 2:1');
+  assert.equal(ratioLine(':::: columns 1:1','auto'),':::: columns');
+  assert.equal(ratioLine('::: {.columns #id ratio="2:1"}','auto'),'::: {.columns #id}');
+  assert.equal(ratioLine('#+begin_columns :ratio "1:1"','auto',true),'#+begin_columns');
   assert.equal(ratioLine('::: {.columns #id ratio="1:1"}','1:2'),'::: {.columns #id ratio="1:2"}');
+  assert.equal(ratioLine('::: {.columns #id ratio=1:1}','1:2'),'::: {.columns #id ratio="1:2"}');
   assert.equal(ratioLine('#+begin_columns :ratio "1:1"','2:1',true),'#+begin_columns :ratio "2:1"');
 });
 test('Org examples remain opaque, including misleading block ends', () => {

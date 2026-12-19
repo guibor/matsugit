@@ -1,5 +1,17 @@
 # matsugit design
 
+Markdown remains the only editable model. Preview hints identify an annotated
+line by its literal text; only the parent can resolve an exact, unique range
+in the current draft. A transient text echo never advances preview identity.
+Reopening can reuse a recent render only after checking its environment,
+dependencies, source and output. Story selection applies existing skip markers
+as one transaction. Explicit widths win over measured column alternatives.
+
+Share tracks job output separately from a deployment. A GitLab job for the
+exact revision can attest to a document, slide deck or handout independently.
+Per-file hashes stay in CI artifacts, outside the published site. Missing,
+stale and inaccessible reports have unknown status, not proof of failure.
+
 Standalone local video shortcodes use the Markdown media path, including
 project boundaries and byte limits. The browser workspace accepts embedded
 media. In a restrictive host, a player error can request the existing

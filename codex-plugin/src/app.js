@@ -21,9 +21,10 @@ import {textChanges, savedEditHistory, planExternalEdit, wholeFileReview} from '
 import {incomingTransition} from './incoming-transition.mjs';
 import {checkPanel} from './check-panel.mjs';
 import {rendererFinding, setupProblem} from './check.mjs';
-import {createElement, SlidersHorizontal, Ellipsis, FileText, FolderOpen, Save, Download, Undo2, Redo2, RefreshCw, PanelsTopLeft, Plus, History, RotateCcw, Trash2, X, Braces, Presentation, ChevronLeft, ChevronRight, ArrowLeft, Minimize2, Maximize2, Copy, Table2, Check, LoaderCircle, GitCompareArrows} from 'lucide';
+import {createElement, SlidersHorizontal, Ellipsis, FileText, FolderOpen, Save, Download, Undo2, Redo2, RefreshCw, PanelsTopLeft, Columns2, Rows2, Settings2, Plus, History, RotateCcw, Trash2, X, Braces, Presentation, ChevronLeft, ChevronRight, ArrowLeft, Minimize2, Maximize2, Copy, Table2, Check, LoaderCircle, GitCompareArrows, Pencil} from 'lucide';
 import {previewHtml, patchedHtml} from './preview.js';
-import {phraseAction, compareLayouts, editRenderedSlide} from './reading-tools.mjs';
+import {phraseAction, compareLayouts, editRenderedSlide, editRenderedText} from './reading-tools.mjs';
+import {previewTextRange, textEcho} from './preview-text.mjs';
 import {slidePeek, compareVersions} from './slide-peek.mjs';
 import {structure, headingTargets} from './structure.mjs';
 import {presentationHeadings} from './section-actions.mjs';
@@ -34,6 +35,7 @@ import {delivery} from './delivery.js';
 import {visualExtensions, visualMode} from './visual.mjs';
 import {preservePassage} from './editor-position.mjs';
 import {slideSpacing, layoutControl} from './layout-edit.mjs';
+import {plainTyping} from './prose-edit.mjs';
 import {tableDialog} from './table-dialog.js';
 import {setOutlineDepth, outlineKeys} from './outline.mjs';
 import {updateThemePicker} from './theme-picker.mjs';
@@ -77,12 +79,12 @@ let tables;
 let story;
 let check;
 let fitBase = null, fitFindings = new Map();
-let railMoved;
+let rail;
 let publication;
 let refreshRequested = false, copying = false, feedbackTimer;
 let incomingDocument = null;
 let noticeMessage = '';
-let lastModelContext = '', currentHostContext = {}, changingDisplayMode = false;
+let lastModelContext = '', contextTimer, currentHostContext = {}, changingDisplayMode = false;
 let mergeAttempt = null;
 const savedHistory = savedEditHistory();
 // True once the undo history holds a change that replaced most of the document.
@@ -123,7 +125,12 @@ function actionFeedback(id, phase, message) {
   }
   if (phase === 'done' || phase === 'error') actionTimers.set(id, setTimeout(() => actionFeedback(id, ''), 2500));
 }
-const text = () => editor.state.doc.toString();
+let textDoc, textValue;
+const text = () => {
+  const doc = editor.state.doc;
+  if (doc !== textDoc) { textDoc = doc; textValue = doc.toString(); }
+  return textValue;
+};
 const dirty = () => text() !== state.base || !!nativeDocument?.dirty;
 function paintNotice() {
   const receipt = changeNotice(state, dirty());
@@ -179,18 +186,23 @@ const editor = new EditorView({parent: $('editor'), extensions: [draftSearch, se
   EditorView.contentAttributes.of({'aria-label': 'Markdown source'}),
   EditorView.domEventHandlers({focus: () => { sourceInput = Date.now(); }}),
   EditorView.updateListener.of(update => {
-    if (update.docChanged || update.transactions.some(tr => tr.effects.some(e => e.is(foldEffect) || e.is(unfoldEffect)))) {
+    const proseOnly = update.docChanged && !state.loading && !isOrg() && update.transactions.every(plainTyping);
+    if ((update.docChanged && !proseOnly) || update.transactions.some(tr => tr.effects.some(e => e.is(foldEffect) || e.is(unfoldEffect)))) {
       for (const button of document.querySelectorAll('[data-depth]'))
         button.setAttribute('aria-pressed', String(button.dataset.depth === '0' && !foldedRanges(update.state).size));
     }
-    if (update.docChanged && !state.loading) { state.revision++; nativeDocument?.edit(text()); refreshControls(); scheduleRender(); }
+    if (update.docChanged && !state.loading) {
+      tables?.sourceChanged();
+      echoTyping(update);
+      state.revision++; nativeDocument?.edit(text()); refreshControls(true, proseOnly); scheduleRender();
+    }
     if (update.docChanged) check?.schedule();
     // Undoing such a change would also take back whatever another writer put
     // inside the replaced range, so external changes then rebase the history.
     for (const tr of update.transactions) if (tr.docChanged && !state.loading && tr.annotation(Transaction.addToHistory) !== false)
       tr.changes.iterChangedRanges((from, to) => { if (to - from > 40 && to - from >= tr.startState.doc.length / 2) wholesaleHistory = true; });
     if (update.docChanged && !state.loading) scheduleAutosave();
-    if ((update.docChanged || update.selectionSet) && !state.loading) { scheduleRecovery(); refreshSpacing(); }
+    if ((update.docChanged || update.selectionSet) && !state.loading) { scheduleRecovery(); if (!proseOnly) refreshSpacing(); }
     if ((update.selectionSet || update.docChanged) && !state.loading && !followingPreview) {
       origin = 'source'; clearTimeout(followTimer); followTimer = setTimeout(followSource, 180);
       sourceInput = Date.now();
@@ -198,7 +210,8 @@ const editor = new EditorView({parent: $('editor'), extensions: [draftSearch, se
     const line = update.state.doc.lineAt(update.state.selection.main.head);
     $('location').textContent = `Ln ${line.number}, Col ${update.state.selection.main.head - line.from + 1}`;
     story?.update(update);
-    if (update.selectionSet && !update.docChanged) railMoved?.();
+    if (proseOnly) rail?.typed(update);
+    else if (update.selectionSet && !update.docChanged) rail?.moved();
   }),
 ]});
 installRoleHelp($('editor'), $('role-help'));
@@ -212,6 +225,20 @@ $('present').append('Present');
 $('present-exit').append('Exit presentation');
 $('more').append(createElement(Ellipsis));
 $('view-options').append(createElement(SlidersHorizontal));
+$('split-view').append(createElement(Columns2), createElement(Rows2));
+$('preview-options').append(createElement(Settings2));
+function previewOptions(open) {
+  $('preview-options').setAttribute('aria-expanded', String(open));
+}
+$('preview-options').onclick = () => previewOptions($('preview-options').getAttribute('aria-expanded') !== 'true');
+document.addEventListener('pointerdown', event => {
+  if (!event.target.closest?.('.render-actions')) previewOptions(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && $('preview-options').getAttribute('aria-expanded') === 'true') {
+    previewOptions(false); $('preview-options').focus();
+  }
+});
 $('view-options').onclick = () => {
   const open = $('source-pane').dataset.options !== 'true';
   $('source-pane').dataset.options = String(open); $('view-options').setAttribute('aria-pressed', String(open));
@@ -303,7 +330,7 @@ function showSource(from) {
 }
 const isOrg = () => state.name.toLowerCase().endsWith('.org');
 const editing = () => !demo && !state.loading && !state.merging && !state.saving && !tables.pending();
-const rail = slideRail({root: $('slide-rail'), text: () => editor.state.doc.toString(), isOrg,
+rail = slideRail({root: $('slide-rail'), text, isOrg,
   position: () => editor.state.selection.main.head,
   jump: from => {
     if (state.loading) return;
@@ -312,7 +339,6 @@ const rail = slideRail({root: $('slide-rail'), text: () => editor.state.doc.toSt
     followSource(true);
     if (state.layout !== 'render') editor.focus();
   }});
-railMoved = rail.moved;
 check = checkPanel({editor, isOrg, enabled: editing, format: () => state.format, renderError: () => state.renderError,
   compare:from=>compareLayouts({editor,from,enabled:editing,notice,
     html:state.revisions.slides===state.revision ? state.rendered?.slides : null}),
@@ -365,7 +391,9 @@ function changeEditorMode(mode) {
 }
 function refreshSpacing() {
   $('slide-spacing').closest('label').hidden = state.format !== 'slides';
-  const spacing = isOrg() ? null : slideSpacing(text(), editor.state.selection.main.head);
+  if (state.format !== 'slides') return;
+  sourceOutline();
+  const spacing = isOrg() ? null : slideSpacing(text(), editor.state.selection.main.head, undefined, outline);
   $('slide-spacing').disabled = !spacing || demo || state.loading;
   $('slide-spacing').value = spacing?.active ? 'compact' : 'normal';
 }
@@ -426,19 +454,21 @@ const connectedCall = sessionConnection({request:rawCall,
     }
   }});
 async function call(name, args) { return connectedCall(name, args); }
-function refreshControls() {
+function refreshControls(typing = false, proseOnly = false) {
   paintPreviewFreshness();
   $('browser-open').disabled = !!demo || !state.path || !state.etag || state.loading || state.saving || state.merging;
   story?.refresh();
   publication?.update();
   $('history-open').disabled = !!demo || state.loading || state.saving || state.merging || state.delivering;
   $('external-review').disabled = !externalChange || state.loading || state.saving || state.merging || tables.pending();
-  const headings = sourceOutline();
-  const maxDepth = Math.max(0, ...headings.map(h => h.level));
-  for (const button of document.querySelectorAll('[data-depth]')) {
-    const depth = Number(button.dataset.depth);
-    button.hidden = depth > maxDepth;
-    button.disabled = state.loading || (depth > 0 && !headings.some(h => h.level <= depth));
+  if (!proseOnly) {
+    const headings = sourceOutline();
+    const maxDepth = headings.reduce((max,h) => Math.max(max,h.level), 0);
+    for (const button of document.querySelectorAll('[data-depth]')) {
+      const depth = Number(button.dataset.depth);
+      button.hidden = depth > maxDepth;
+      button.disabled = state.loading || (depth > 0 && !headings.some(h => h.level <= depth));
+    }
   }
   $('edit-table').disabled=demo || state.loading;
   // A button that cannot do anything right now is disabled, and says why.
@@ -466,7 +496,10 @@ function refreshControls() {
   if (!state.rendering && !state.saving) status(state.conflict ? 'Review changes' : state.incomingReady ? 'Update ready'
     : state.rendered && state.renderedRevision !== state.revision ? 'Preview out of date'
     : dirty() ? 'Unsaved draft' : demo ? 'Read-only design preview' : state.etag ? 'Saved to file' : 'Local draft');
-  updateModelContext();
+  // Send the latest revision once per burst. Saving and changing files still
+  // report immediately, and the next notification always reads current state.
+  if (typing === true) contextTimer ??= setTimeout(updateModelContext, 120);
+  else updateModelContext();
 }
 for (const button of document.querySelectorAll('[data-depth]')) button.onclick = () => {
   setOutlineDepth(editor, Number(button.dataset.depth), state.name.toLowerCase().endsWith('.org'));
@@ -489,8 +522,8 @@ function replaceText(value, {baseline = false} = {}) {
 function sourceOutline() {
   if (outlineRevision !== state.revision) {
     const source = text(), org = state.name.toLowerCase().endsWith('.org');
-    outline = structure(source,org);
-    outline.presentation = org ? outline.headings : presentationHeadings(source,outline);
+    const parsed = structure(source,org);
+    outline = {...parsed, presentation:org ? parsed.headings : presentationHeadings(source,parsed)};
     outlineRevision = state.revision;
   }
   return state.format === 'slides' ? outline.presentation : outline.headings;
@@ -509,7 +542,8 @@ function changeLayout(layout) {
   $('story-pane').hidden = layout !== 'story';
   $('story-preview').checked = !!state.storyPreview;
   story?.refresh();
-  for (const button of document.querySelectorAll('[data-layout]')) if (button.tagName === 'BUTTON') button.setAttribute('aria-pressed', String(button.dataset.layout === layout));
+  for (const button of document.querySelectorAll('button[data-layout]')) button.setAttribute('aria-pressed', String(button.dataset.layout === layout));
+  $('split-view').title = layout === 'split' ? 'Hide preview and keep writing' : 'Show editor and preview together';
   editor.requestMeasure(); updateModelContext();
   scheduleRecovery();
   if (!demo && !state.loading && previewVisible() && state.renderedRevision !== state.revision) render();
@@ -518,7 +552,58 @@ function previewVisible() { return state.layout !== 'source' && (state.layout !=
 function previewCurrent() {
   return !!displayedBase && displayedBase === state.bases[state.format] && state.renderedRevision === state.revision;
 }
+let echo;
+function echoTyping(update) {
+  const canEcho = update && previewVisible() && !presentation && !demo && !isOrg() && $('auto').checked &&
+    !state.conflict && !state.incomingReady && (previewCurrent() || (echo && echo.base === displayedBase));
+  const next = canEcho && textEcho(update,echo);
+  if (!next && !echo) return;
+  echo = next ? {...next,base:displayedBase} : undefined;
+  $('preview').contentWindow?.postMessage({matsugitPreview:previewToken,base:displayedBase,
+    echo:echo ? {original:echo.original,value:echo.value} : null},'*');
+}
+const previewPencil = $('edit-preview-text');
+previewPencil.append(createElement(Pencil));
+let pencilTimer;
+function hidePencil() {
+  clearTimeout(pencilTimer);
+  previewPencil.hidden = true;
+  previewPencil.onclick = null;
+}
+function offerPreviewEdit(target) {
+  clearTimeout(pencilTimer);
+  if (!target) {
+    pencilTimer = setTimeout(hidePencil, 320);
+    return;
+  }
+  hidePencil();
+  const sequence = loadSequence;
+  const enabled = () => sequence === loadSequence && !presentation && !isOrg() && editing() &&
+    !state.conflict && !state.incomingReady && !state.delivering && previewVisible() &&
+    previewCurrent() && target.base === displayedBase;
+  if (!enabled() || ![target.left,target.top,target.bottom].every(Number.isFinite)) return;
+  const range = previewTextRange(text(),target.text);
+  if (!range) return;
+  const frame = $('preview');
+  const top = frame.offsetTop + Math.max(0, target.top);
+  const left = frame.offsetLeft + target.left;
+  if (target.bottom <= 0 || target.top >= frame.clientHeight || target.left >= frame.clientWidth) return;
+  previewPencil.style.top = Math.max(1,Math.min(top-4,frame.clientHeight-28))+'px';
+  previewPencil.style.left = Math.max(1,left-32)+'px';
+  previewPencil.hidden = false;
+  previewPencil.onclick = () => {
+    const rect = previewPencil.getBoundingClientRect();
+    hidePencil();
+    if (enabled()) editRenderedText({editor,range,enabled,rect});
+  };
+}
+previewPencil.onpointerenter = () => clearTimeout(pencilTimer);
+previewPencil.onpointerleave = hidePencil;
+$('preview-pane').onpointerleave = hidePencil;
 function paintPreviewFreshness() {
+  if (echo && (echo.base !== displayedBase || !$('auto').checked || state.conflict || state.incomingReady ||
+      (!state.rendering && (state.renderError || state.setupIssue)))) echoTyping();
+  if (!previewCurrent()) hidePencil();
   const banner=$('preview-stale'), show=!demo && !!state.rendered?.[state.format] && !previewCurrent();
   banner.hidden=!show;
   if (!show) return;
@@ -542,7 +627,8 @@ function showPreview(rebuild = false) {
   frameReadyTimer=setTimeout(()=>{frameOverdue=true;paintPreviewFreshness();},15000);
   paintPreviewFreshness();
   let position=state.positions[state.format];
-  position = {...position, offerBrowser: !$('browser-open').hidden && !!state.path && !demo};
+  position = {...position, offerBrowser: !$('browser-open').hidden && !!state.path && !demo,
+    editText: !demo && !isOrg()};
   if (rebuild && state.format==='slides' && $('sync').checked && origin==='source' && !presentation && !restoredPosition) {
     const targets=headingTargets(sourceOutline(),editor.state.selection.main.head);
     if (targets.length) position={...position,editTargets:targets};
@@ -573,6 +659,8 @@ function changeFormat(format) {
   scheduleRecovery();
 }
 function presentationMessage(extra = {}) {
+  echoTyping();
+  hidePencil();
   $('preview').contentWindow?.postMessage({matsugitPreview: previewToken, presenting: !!presentation, ...extra}, '*');
 }
 function exitPresentation() {
@@ -617,10 +705,12 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape') { event.preventDefault(); exitPresentation(); }
   else if (direction) { event.preventDefault(); presentationMessage({presentNavigate: direction}); }
 });
-for (const button of document.querySelectorAll('button[data-layout]')) button.onclick = () => changeLayout(button.dataset.layout);
+for (const button of document.querySelectorAll('button[data-layout]')) button.onclick = () =>
+  changeLayout(button.dataset.layout === 'split' && state.layout === 'split' ? 'source' : button.dataset.layout);
 for (const button of document.querySelectorAll('button[data-format]')) button.onclick = () => changeFormat(button.dataset.format);
 window.addEventListener('message', event => {
   if (event.source !== $('preview').contentWindow || event.data?.matsugitPreview !== previewToken) return;
+  if (Object.hasOwn(event.data,'previewText')) { offerPreviewEdit(event.data.previewText); return; }
   if (event.data.videoBrowser === true) { confirmBrowser(); return; }
   const fit = event.data.matsugitFit;
   if (fit && state.format === 'slides' && fit.base === state.bases.slides && state.revisions.slides === state.revision) {
@@ -716,7 +806,8 @@ window.addEventListener('message', event => {
 });
 function scheduleRender() {
   clearTimeout(debounce);
-  if (!demo && previewVisible() && $('auto').checked) debounce = setTimeout(() => render(false), 450);
+  if (!demo && previewVisible() && $('auto').checked)
+    debounce = setTimeout(() => render(false), state.bases[state.format] ? 130 : 450);
 }
 async function render(manual = true) {
   if (demo || state.loading) return;
@@ -741,10 +832,11 @@ async function render(manual = true) {
     const seed = !state.forceFull && coldSeed?.format === format && !state.rendered?.[format] ? coldSeed : null;
     const base = state.forceFull ? undefined : seed?.job || state.bases[format];
     const cold = !state.rendered?.[format];
+    const reopen = cold && !state.forceFull && !base;
     const wanted = () => current() || (cold && sameView() && state.session === session);
     state.forceFull = false;
     const initial = await call('matsugit_preview', {text: text(), name: state.name, format, base,
-      theme: $('theme').value.trim(), ...owner});
+      theme: $('theme').value.trim(), ...(reopen ? {reopen:true} : {}), ...owner});
     let job = initial;
     while (job.state === 'rendering') {
       if (!wanted()) { await cancel(initial.job); return; }
@@ -796,7 +888,7 @@ async function render(manual = true) {
       state.bases[format] = job.job; state.revisions[format] = revision;
       coldSeed = null;
       state.renderedRevision = revision;
-      state.lastRefresh = {kind: job.kind, changed: job.changed, format};
+      state.lastRefresh = {kind: job.kind, changed: job.changed, format, reused: !!job.reused};
       if (remount) showPreview(rebuilding);
       state.resolvedTheme = job.theme;
       state.resolvedThemeInfo = job.themeInfo;
@@ -1484,6 +1576,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) flush
 window.addEventListener('pagehide', flushRecovery);
 setInterval(() => { if (recoveryPending) flushRecovery(); }, 2000);
 function updateModelContext() {
+  clearTimeout(contextTimer); contextTimer = undefined;
   if (demo || !app.getHostContext() || cursorHost(app.getHostContext(), app.getHostVersion())) return;
   // Cursor turns passive context updates into composer edits and can steal focus.
   // Explicit slide AI requests send their own context and remain available.

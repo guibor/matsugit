@@ -45,11 +45,26 @@ export function snippetTemplate(value, placeholders = true) {
     label => '${' + (++index) + ':' + label + '}') + (index ? '${0}' : '');
 }
 
+export function ratioSelect(line, count) {
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', 'Column proportions');
+  const current = /(?:columns\s+|ratio[= ]+"?)([\d.]+(?::[\d.]+)+)/.exec(line)?.[1] || 'auto';
+  const values = count === 3 ? ['auto', '1:1:1'] : ['auto', '1:1', '2:1', '1:2'];
+  if (!values.includes(current)) values.push(current);
+  for (const value of values) select.add(new Option(value === 'auto' ? 'Auto' : value, value, false, value === current));
+  select.title = 'Auto can give a crowded text column extra space. Pick a ratio to lock the widths.';
+  return select;
+}
+
 export function ratioLine(line, ratio, org = false) {
+  if (ratio === 'auto') {
+    if (org) return line.replace(/\s+:ratio\s+(?:"[^"]*"|\S+)/, '');
+    return line.replace(/\s+ratio=(?:"[^"]*"|[^\s}]+)/, '').replace(/(columns)\s+[\d.:]+\s*$/, '$1');
+  }
   if (!['1:1', '2:1', '1:2', '1:1:1'].includes(ratio)) throw Error('Unsupported ratio');
   if (org) return line.replace(/\s+:ratio\s+(?:"[^"]*"|\S+)/, '') + ` :ratio "${ratio}"`;
   if (/\{/.test(line)) {
-    const clean = line.replace(/\s+ratio=(?:"[^"]*"|\S+)/, '');
+    const clean = line.replace(/\s+ratio=(?:"[^"]*"|[^\s}]+)/, '');
     return clean.replace(/\}\s*$/, ` ratio="${ratio}"}`);
   }
   return line.replace(/(columns)(?:\s+[\d.:]+)?\s*$/, `$1 ${ratio}`);
