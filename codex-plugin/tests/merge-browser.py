@@ -56,9 +56,10 @@ with tempfile.TemporaryDirectory(prefix='matsugit-merge-test-') as tmp:
                 frame.evaluate('matsugitWorkspace.reload(false,true,null,true)')
                 wait(frame, '!matsugitWorkspace.state.merging')
 
-            def full_versions():
-                frame.locator('#reload').click()
+            def full_versions(button='#reload'):
+                frame.locator(button).click()
                 try:
+                    frame.locator('#merge-dialog').wait_for(state='visible')
                     frame.locator('#merge-options summary').click()
                 except Exception:
                     print('Review state:',frame.evaluate('''() => ({open:document.getElementById('merge-dialog').open,
@@ -147,7 +148,13 @@ with tempfile.TemporaryDirectory(prefix='matsugit-merge-test-') as tmp:
             wait(frame, '!matsugitWorkspace.state.merging && document.getElementById("merge-status").textContent.includes("changed again")')
             assert current() == local and source.read_text() == newer
             frame.locator('#merge-cancel').click()
-            full_versions()
+            # Polling resumes on close. Compare on the newer revision opens a
+            # diff, not the previous conflict. Wait for the pending revision and
+            # choose Combine changes before opening its full versions.
+            frame.locator('#accept-update').wait_for(state='visible')
+            assert frame.locator('#save').is_disabled()
+            assert current() == local and source.read_text() == newer
+            full_versions('#accept-update')
             frame.locator('#incoming-merge').click()
             frame.locator('#merge-dialog').wait_for(state='visible')
             frame.locator('#merge-mine').click()
