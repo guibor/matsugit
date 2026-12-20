@@ -68,8 +68,22 @@ def main(request):
         source = Path(request['path'])
         if action == 'sync' and source.read_bytes().decode('utf-8') != request['text']:
             raise Error('Unsaved or external edits exist. Reconcile the draft before syncing; text retained')
-        return sync(source, check=action == 'sync-plan', confirmed=action == 'sync',
-                    expected=request.get('fingerprint'))
+        result = sync(source, check=action == 'sync-plan', confirmed=action == 'sync',
+                      expected=request.get('fingerprint'))
+        if action == 'sync-plan' and result['status'] == 'updates-available':
+            # Bind the editor's acceptance to the reviewed blob, never whatever
+            # happens to be on disk after Git finishes. Unrelated pulls leave
+            # even an uncommitted document at its reviewed local revision.
+            from matsugit.git_exchange import digest, entry, source_text
+            repo = result['repo']
+            relative = Path(result['source']).relative_to(repo).as_posix()
+            if relative not in result['incoming_changes']:
+                result['reviewed_etag'] = result['source_sha256']
+            else:
+                item = entry(repo, result['upstream'], relative)
+                if item:
+                    result['reviewed_etag'] = digest(source_text(repo, item).encode('utf-8'))
+        return result
     if action in ('exchange-plan', 'exchange'):
         from matsugit.git_exchange import plan as exchange_plan, exchange
         source = Path(request['path'])

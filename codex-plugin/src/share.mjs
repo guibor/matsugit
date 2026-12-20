@@ -40,7 +40,7 @@ export function plainBlocked(reasons) {
 }
 const safe = url => { try { const parsed = new URL(url); return typeof url === 'string' && !/[\s\x00-\x1f]/.test(url) && ['https:', 'http:'].includes(parsed.protocol) && parsed.hostname && !parsed.username && !parsed.password ? url : null; } catch { return null; } };
 
-export function share({call, state, text, dirty, save, run, lock, isBusy, snapshot, mergeReview, publication, reload, notice, demo,compareSnapshots}) {
+export function share({call, state, text, dirty, save, run, pull, lock, isBusy, snapshot, mergeReview, publication, reload, notice, demo,compareSnapshots}) {
   const dialog = $('share-dialog'), go = $('share-go'), progress = $('share-progress');
   const compare=document.createElement('button');
   compare.type='button';compare.hidden=true;compare.textContent='Compare versions';
@@ -300,9 +300,10 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
       return;
     }
     const mine = data.local !== data.base, theirs = data.incoming !== data.base;
+    context.data = data;
     const files = data.paths.length > 1 ? ` ${data.paths.length - 1} attached file(s) go with it.` : '';
     if (data.local === data.incoming && !data.ahead && data.paths.length === 1) {
-      if (data.behind) { context.pull = true; paint({title: 'Others changed the project', detail: 'Your deck is unchanged, but there are newer files in the project.', action: 'Get the latest', next: 'pull'}); return; }
+      if (data.behind) { paint({title: 'Others changed the project', detail: 'Your deck is unchanged, but there are newer files in the project.', action: 'Get the latest', next: 'pull'}); return; }
       await watchQuiet(); return;
     }
     if (!mine && theirs && !data.ahead && data.paths.length === 1) {
@@ -312,7 +313,7 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
     }
     const {merge} = await call('matsugit_merge', {base: data.base, local: data.local, incoming: data.incoming});
     if (current !== visit) return;
-    context.data = data; context.planId = job.job;
+    context.planId = job.job;
     const ready = result => {
       context.result = result;
       paint({title: 'Ready to share', detail: `Your changes go to ${destination(context)}.${files}` + (theirs ? '\nChanges someone else made are combined with yours.' : '')
@@ -349,6 +350,7 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
   go.onclick = async () => {
     if (isBusy() || !step) return;
     const current = visit, doing = step;
+    if (doing === 'recheck') return begin();
     if (doing === 'connect') { dialog.close(); $('publish').click(); return; }
     if (doing === 'resolve') {
       dialog.close();
@@ -413,12 +415,18 @@ export function share({call, state, text, dirty, save, run, lock, isBusy, snapsh
         const planned = await run('sync-plan', {}, progress);
         if (planned.result.status !== 'updates-available') throw Error(planned.result.status === 'up-to-date' ? 'There was nothing new after all.'
           : 'The newer version cannot be added automatically here. "More options" below has the detailed view.');
-        await run('sync', {text: before, plan: planned.job}, progress);
+        if (planned.view !== contextOwner || view() !== contextOwner || current !== visit) return;
+        if (['upstream','head','source_sha256','remote_sha256','branch','merge'].some(key => planned.result[key] !== context.data[key])) {
+          progress.textContent = '';
+          paint({title:'The shared version changed again', detail:'Nothing was replaced. Check the latest version before accepting it.', action:'Check again', next:'recheck'});
+          return;
+        }
+        const {refreshed, detail} = await pull(planned, before, progress);
+        if (current !== visit || view() !== contextOwner) return;
         incoming = false; generation++; paintIncoming();
-        const refreshed = text() === before && !dirty() ? await reload(true, true) : await reload();
         progress.textContent = '';
         paint(refreshed ? {title: 'Up to date', detail: 'You now have the latest version.'}
-          : {title: 'Changes received', detail: 'The file was updated, but your open draft still needs review. Close Share and use Refresh; your draft is retained.'});
+          : {title: 'Changes received', detail});
       }
     } catch (error) { if (current === visit) fail(error); }
     finally { lock(false); }

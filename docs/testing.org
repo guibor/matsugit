@@ -1,5 +1,11 @@
 #+title: Renderer and workspace regression checks
 
+* Reviewed Git updates (0.39.2)
+=share-browser.py= changes the remote after Compare and before Get changes.
+=git-sync-browser.py= races a disk writer and new typing against the pull
+acknowledgement. Run both in both hosts against disposable local repositories.
+Only the exact approved file should appear without a second confirmation.
+
 * Responsive editing (0.39)
 In =rebuild-position-browser.py= a slide moves into a group while its new
 preview is hidden. Check the selected heading's visible width on return, not

@@ -1,7 +1,9 @@
 import realtmp  # noqa: F401  (resolve the temporary directory before any test creates one)
+import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -288,13 +290,33 @@ class CanonicalTests(unittest.TestCase):
         git(other, 'add', '.'); git(other, 'commit', '-m', 'Upstream'); git(other, 'push')
         return source
 
+    def workspace_review(self, source):
+        worker = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'codex-plugin/actions.py'))
+        return worker['main']({'action':'sync-plan', 'path':str(source)})
+
+    def test_pull_receipt_is_for_the_exact_reviewed_blob_not_a_later_version(self):
+        source = self.sync_fixture('note.md')
+        other = self.root / 'web'
+        reviewed = '## Revision \u03b1  \n\nLast line.\n\n'.encode()
+        (other / source.name).write_bytes(reviewed)
+        git(other, 'commit', '-am', 'Exact revision'); git(other, 'push')
+        plan = self.workspace_review(source)
+        self.assertEqual(plan['reviewed_etag'], hashlib.sha256(reviewed).hexdigest())
+        before = source.read_bytes()
+        (other / source.name).write_text('# Unreviewed\n')
+        git(other, 'commit', '-am', 'After review'); git(other, 'push')
+        with self.assertRaisesRegex(Error, 'changed since review'):
+            git_sync.sync(source, expected=plan['fingerprint'], confirmed=True)
+        self.assertEqual(source.read_bytes(), before)
+
     def test_nonoverlapping_local_edits_and_untracked_files_survive_pull(self):
         source = self.sync_fixture()
         source.write_text('# My saved draft\n')
         unusual = self.repo / ' leading space\nand newline.txt'
         unusual.write_bytes(b'Untracked exact bytes\r\n')
         (self.repo / 'unrelated.txt').write_text('Uncommitted unrelated edit\n')
-        checked = git_sync.sync(source, check=True)
+        checked = self.workspace_review(source)
+        self.assertEqual(checked['reviewed_etag'], hashlib.sha256(source.read_bytes()).hexdigest())
         self.assertEqual(checked['status'], 'updates-available')
         self.assertEqual(checked['overlapping_changes'], [])
         self.assertIn(unusual.name, checked['local_changes'])

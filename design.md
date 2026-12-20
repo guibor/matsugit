@@ -1,5 +1,11 @@
 # matsugit design
 
+Share compares its original preview with the fast-forward plan. Both pull
+entry points then pass the reviewed Git blob's SHA-256 to the ordinary
+checkpointed acceptance path. Only the matching file can enter the editor.
+An unrelated update keeps the local document hash, even with uncommitted
+edits. A later writer goes through the usual review instead of force reload.
+
 Whole-line insertions immediately before a protected marker still have to
 pass the layout pair check. A preview refresh completes on the matching
 frame acknowledgement, not on HTML receipt. When a pane returns from zero

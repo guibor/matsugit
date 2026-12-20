@@ -1,5 +1,10 @@
 #+title: matsugit product requirements
 
+* Changed requirement: one approval for a reviewed pull (2026-12-20)
+Share and Git sync must show the revision the author accepted without a
+second approval. A newer remote revision, a different disk write or a new
+draft must never inherit that approval.
+
 * Changed requirement: visible preview and safe paste (2026-12-19)
 Permit pasting complete lines above headings and layout boundaries while
 protecting the actual marks. Refresh must wait for the matching displayed

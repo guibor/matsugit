@@ -195,9 +195,26 @@ try:
         frame.locator('.version-compare header button').click()
         assert frame.evaluate(TEXT)==before_review
         assert 'One sharper claim' not in Path(info['destination']).read_text()
+        # A second remote revision must not inherit approval for the first.
+        colleague('## One sharper claim', '## One sharper claim revised')
+        frame.locator('#share-go').click()
+        settled('The shared version changed again')
+        assert frame.evaluate(TEXT) == before_review
+        assert 'One sharper claim' not in Path(info['destination']).read_text()
+        # Check again is not permission to save anything typed meanwhile.
+        edit('second version', 'Temporary scratch')
+        frame.locator('#share-go').click()
+        settled('You have unsaved changes')
+        assert 'Temporary scratch' in frame.evaluate(TEXT)
+        assert 'Temporary scratch' not in Path(info['destination']).read_text()
+        edit('Temporary scratch', 'second version')
+        frame.locator('#share-close').click()
+        frame.locator('#share').click()
+        settled('Someone else changed this deck')
         frame.locator('#share-go').click()
         settled('Up to date')
-        wait(frame, TEXT + '.includes("One sharper claim")', 20)
+        wait(frame, TEXT + '.includes("One sharper claim revised")', 20)
+        assert not frame.evaluate('matsugitWorkspace.state.incomingReady')
         frame.locator('#share-close').click()
 
         # Both changed different parts: combined without questions.

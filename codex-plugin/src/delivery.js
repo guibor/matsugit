@@ -56,6 +56,19 @@ export function delivery({call, state, text, theme, notice, download, downloadFi
     'source-removed':'Checkout updated; the source was removed or renamed upstream. Draft retained; reopen the correct file.'
   };
   const exchange = gitExchange({call, state, text, hasUnsaved, run, lock, isBusy:()=>busy, reload, mergeReview, publication});
+  async function pull(plan, before, progress) {
+    const sameView = () => plan.view === (state.session || state.uri);
+    const clean = () => !state.conflict && !hasUnsaved() && text() === before;
+    if (!sameView() || !clean()) throw Error('The open draft changed. Review it and check again.');
+    const {result} = await run('sync', {text:before, plan:plan.job}, progress);
+    if (result.status !== 'updated') return {refreshed:false, detail:syncStatus[result.status]};
+    if (!sameView()) return {refreshed:false, detail:'The previous file was updated. The open document was not changed.'};
+    const expected = plan.result.reviewed_etag;
+    // A concurrent edit, or an older server without a receipt, still needs review.
+    const refreshed = clean() && expected ? await reload(false, true, expected, true) : await reload();
+    return {refreshed, detail:refreshed ? syncStatus.updated
+      : 'The file was updated, but your draft still needs review. Close this dialog and review the changes before saving.'};
+  }
   $('git-sync-dialog').addEventListener('cancel', event => { if (busy) event.preventDefault(); });
   const fileList = (label, paths) => paths?.length
     ? `\n\n${label} (${paths.length}):\n` + paths.slice(0, 12).map(name => `  ${JSON.stringify(name)}`).join('\n') + (paths.length > 12 ? '\n  ...' : '') : '';
@@ -76,7 +89,7 @@ export function delivery({call, state, text, theme, notice, download, downloadFi
       const job = await run('sync-plan', {}, $('git-sync-progress'));
       if (job.view !== (state.session || state.uri)) throw Error('The open document changed. Check again for this document.');
       const data = job.result;
-      syncPlan = {id:job.job, view:job.view, source, canApply:data.status === 'updates-available'};
+      syncPlan = {job, source, canApply:data.status === 'updates-available'};
       const local = data.dirty ? (syncPlan.canApply ? '\nLocal edits do not overlap these updates and will be retained.' : '\nYour local edits are retained, not published.') : '';
       $('git-sync-progress').textContent = `${data.repo}\n${data.branch}\n\n${syncStatus[data.status]}${local}\n${data.ahead} ahead, ${data.behind} behind` +
         fileList('Overlapping files', data.overlapping_changes) + fileList('Staged files', data.staged_changes) +
@@ -91,15 +104,14 @@ export function delivery({call, state, text, theme, notice, download, downloadFi
   };
   $('git-sync-apply').onclick = async () => {
     if (busy || !syncPlan) return;
-    if (state.conflict || hasUnsaved() || text() !== state.base || text() !== syncPlan.source || (state.session || state.uri) !== syncPlan.view) {
+    if (state.conflict || hasUnsaved() || text() !== state.base || text() !== syncPlan.source || (state.session || state.uri) !== syncPlan.job.view) {
       $('git-sync-progress').textContent = 'Unsaved or external edits exist. Close this dialog, save/review the draft, then check again. Your draft is retained.';
       syncPlan = null; lock(false); return;
     }
     lock(true); $('git-sync-progress').textContent = 'Pulling reviewed updates...';
     try {
-      const job = await run('sync', {text:text(), plan:syncPlan.id}, $('git-sync-progress'));
-      $('git-sync-progress').textContent = syncStatus[job.result.status];
-      if (job.view === (state.session || state.uri)) await reload();
+      const progress = $('git-sync-progress');
+      progress.textContent = (await pull(syncPlan.job, syncPlan.source, progress)).detail;
     } catch (error) { $('git-sync-progress').textContent = error.message; }
     finally { syncPlan = null; lock(false); }
   };
@@ -313,5 +325,5 @@ export function delivery({call, state, text, theme, notice, download, downloadFi
     finally { invalidate(); lock(false); }
   };
   if (demo) { $('publish').disabled = true; $('git-sync').disabled = true; }
-  return {run, lock, isBusy: () => busy, snapshot};
+  return {run, pull, lock, isBusy: () => busy, snapshot};
 }

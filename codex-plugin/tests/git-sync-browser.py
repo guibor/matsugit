@@ -55,6 +55,7 @@ try:
         wait(frame, 'window.matsugitWorkspace.state.base.includes("Web update")')
         wait(frame, 'window.matsugitWorkspace.state.renderedRevision === window.matsugitWorkspace.state.revision')
         assert 'Web update' in source.read_text()
+        assert not frame.evaluate('matsugitWorkspace.state.incomingReady')
         frame.locator('#close-git-sync').click()
 
         # Saved local edits with no upstream updates are not a conflict.
@@ -108,6 +109,46 @@ try:
         wait(frame, '!document.getElementById("git-sync-check").disabled')
         assert 'No incoming updates' in frame.locator('#git-sync-progress').inner_text()
         frame.locator('#close-git-sync').click()
+
+        # Git has written the approved revision but the editor has not yet
+        # received confirmation. Neither a later writer nor typing is approved.
+        for race in ('disk', 'draft'):
+            before = source.read_text()
+            approved = '## Reviewed ' + race + '\n\nKeep this newline.\n'
+            (web / source.name).write_text(approved)
+            git(web, 'commit', '-am', 'Reviewed ' + race); git(web, 'push')
+            frame.locator('#git-sync').dispatch_event('click')
+            wait(frame, '!document.getElementById("git-sync-apply").disabled')
+            changed = []
+
+            def during_pull(route):
+                if changed or route.request.post_data_json.get('params', {}).get('name') not in ('matsugit_action', 'matsugit_action_status'):
+                    route.continue_()
+                    return
+                response = route.fetch()
+                if source.read_text() == approved:
+                    changed.append(race)
+                    if race == 'disk':
+                        source.write_text('## Later writer\n')
+                    else:
+                        frame.evaluate('matsugitWorkspace.editor.dispatch({changes:{from:0,insert:"My new draft. "}})')
+                route.fulfill(response=response)
+
+            page.route('**/rpc', during_pull)
+            frame.locator('#git-sync-apply').click()
+            wait(frame, '!matsugitWorkspace.state.delivering')
+            page.unroute_all(behavior='wait')
+            assert changed == [race]
+            assert 'needs review' in frame.locator('#git-sync-progress').inner_text()
+            assert frame.evaluate('!!matsugitWorkspace.state.incomingReady')
+            assert frame.evaluate('matsugitWorkspace.state.base') == before
+            assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == (
+                before if race == 'disk' else 'My new draft. ' + before)
+            assert source.read_text() == ('## Later writer\n' if race == 'disk' else approved)
+            frame.locator('#close-git-sync').click()
+            # Explicitly reset just this synthetic fixture for the next case.
+            source.write_text(approved)
+            assert frame.evaluate('matsugitWorkspace.reload(true,true)')
 
         (web / source.name).write_text('## Another upstream edit\n')
         git(web, 'add', source.name); git(web, 'commit', '-m', 'Another'); git(web, 'push')
