@@ -1,5 +1,11 @@
 # matsugit design
 
+Slide projection marks simple automatic tables before Quarto emits its own
+widths. The player measures intrinsic cell widths in the loaded theme and
+tries a bounded set of allocations before fitting type. Prefer fewer wraps
+in labels and headers, reject clipping and avoid increasing table height.
+Keep the static proportions as a fallback. The reading view sizes separately.
+
 In the embedded scrolling preview, follow a heading by scrolling its page
 into view. Reveal's percentage-based jump can snap to the preceding slide.
 Read the slide at the centre of the viewport and retain its ID, not its DOM

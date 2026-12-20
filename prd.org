@@ -1,5 +1,11 @@
 #+title: matsugit product requirements
 
+* Changed requirement: readable slide tables (2026-12-20)
+Keep short labels and their numbers together when space allows. Use the
+actual theme type before reducing text size. Preserve the author's column
+widths, spanning cells, hard breaks and source. Never combine repeated
+values automatically: equal text does not imply a shared cell.
+
 * Changed requirement: follow the visible slide (2026-12-20)
 Choosing a heading must show its slide even in a narrow, scrolling preview.
 Keep the same slide when the pane changes width. Clicking its title must

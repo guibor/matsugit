@@ -92,6 +92,101 @@
       overflow, overlap, broken: [...slide.querySelectorAll('img')].some(el => shown(el) && el.complete && !el.naturalWidth)};
   }
   const applied = new WeakMap();
+  const tableStyles = new WeakMap();
+  // Work in unscaled layout pixels. The browser measures the actual font,
+  // inline emphasis, borders and padding, including intentional line breaks.
+  function balanceTable(table) {
+    const rows = [...table.rows], heads = [...rows[0].cells], n = heads.length;
+    if (n < 2 || n > 6 || table.tHead?.rows.length !== 1 ||
+        rows.some(r => r.cells.length !== n || [...r.cells].some(c => c.colSpan !== 1 || c.rowSpan !== 1)) ||
+        table.querySelector('table,img,svg,pre,iframe,video,.math,.fragment')) return;
+    const cols = [...table.querySelectorAll(':scope > colgroup > col')];
+    if (cols.length && (cols.length !== n || cols.some(c => c.span !== 1))) return;
+    const targets = cols.length ? cols : heads;
+    const cells = rows.flatMap(r => [...r.cells]);
+    const range = document.createRange();
+    const measureTable = () => {
+      let lines = 0, clipped = false;
+      for (const cell of cells) {
+        if (cell.scrollWidth > cell.clientWidth + 1) clipped = true;
+        range.selectNodeContents(cell);
+        const rects = range.getClientRects();
+        let bottom = -Infinity;
+        for (const rect of rects) {
+          if (!rect.width || rect.top + rect.height / 2 < bottom) continue;
+          if (bottom > -Infinity) lines += cell.matches('th') || cell.cellIndex === 0 ? 3 : 1;
+          bottom = rect.bottom;
+        }
+      }
+      return {height:table.offsetHeight, lines, clipped};
+    };
+    let best = measureTable();
+    if (!best.lines && !best.clipped) return;
+    const original = new Map();
+    const restore = () => {
+      for (const [el, props] of original) for (const [key, [value, priority]] of props)
+        value ? el.style.setProperty(key, value, priority) : el.style.removeProperty(key);
+    };
+    const put = (el, key, value) => {
+      if (!original.has(el)) original.set(el, new Map());
+      const props = original.get(el);
+      if (!props.has(key)) props.set(key, [el.style.getPropertyValue(key), el.style.getPropertyPriority(key)]);
+      el.style.setProperty(key, value, 'important');
+    };
+    put(table, 'table-layout', 'auto');
+    put(table, 'max-width', 'none');
+    for (const col of targets) put(col, 'width', 'auto');
+    const intrinsic = size => {
+      put(table, 'width', size);
+      return heads.map(c => c.offsetWidth + 2);
+    };
+    const full = intrinsic('max-content'), min = intrinsic('min-content');
+    put(table, 'width', '100%');
+    const width = table.offsetWidth;
+    const sum = xs => xs.reduce((a,b) => a+b, 0);
+    if (!width || width > table.parentElement.clientWidth + 1 || sum(min) > width) { restore(); return; }
+    const apply = widths => {
+      put(table, 'table-layout', widths ? 'fixed' : 'auto');
+      targets.forEach((col,i) => {
+        if (!cols.length) put(col, 'box-sizing', 'border-box');
+        put(col, 'width', widths ? widths[i]/width*100 + '%' : 'auto');
+      });
+    };
+    let choice;
+    const consider = widths => {
+      apply(widths);
+      const result = measureTable();
+      if (result.clipped || table.offsetWidth > width + 1 || (!best.clipped &&
+          (result.height > best.height || result.lines > best.lines ||
+           (result.height === best.height && result.lines === best.lines)))) return;
+      best = result;
+      choice = widths;
+    };
+    consider(null);
+    // Reserve complete short labels before sharing the rest between prose
+    // columns. Try tighter reservations when several labels compete for space.
+    for (const fraction of [.25, .18, .12]) {
+      if (!best.lines && !best.clipped) break;
+      const base = full.map((v,i) => v <= width*fraction ? v : min[i]);
+      const left = width - sum(base);
+      if (left < 0) continue;
+      const weights = full.map((v,i) => Math.sqrt(Math.max(0, v-base[i])));
+      const total = sum(weights);
+      if (total) consider(base.map((v,i) => v + left * weights[i]/total));
+    }
+    if (choice === undefined) restore();
+    else { apply(choice); tableStyles.set(table, restore); }
+  }
+  function fitTables(slide) {
+    for (const table of slide.querySelectorAll(':is(.content-table,.ff-fit-table,.ff-prose-matrix) table')) {
+      tableStyles.get(table)?.();
+      tableStyles.delete(table);
+      if (slide.matches('.no-fit,[data-fit="off"]') || !shown(table) ||
+          table.closest('.data-table') || table.parentElement.closest('table') ||
+          table.rows.length < 2 || table.rows.length > 101) continue;
+      balanceTable(table);
+    }
+  }
   const fixed = 'h1,h2,h3,h4,h5,h6,.ff-division-heading,.me-division-heading,.ff-claim,.takeaway,.ff-takeaway,.source,.notes,.ff-media,svg,pre,.ff-relation,.ff-callout-number';
   function reset(slide) {
     for (const [el, properties] of applied.get(slide) || []) for (const [name, value, priority] of properties)
@@ -147,8 +242,10 @@
     return !!best;
   }
   function fitSize(slide, tryWidths = true) {
-    if (!slide || !shown(slide) || !slide.querySelector(fitBody)) return measure(slide);
+    if (!slide || !shown(slide)) return measure(slide);
     reset(slide);
+    fitTables(slide);
+    if (!slide.querySelector(fitBody)) return measure(slide);
     const saved = new Map();
     const set = (el, name, value) => {
       if (!saved.has(el)) saved.set(el, []);
@@ -236,7 +333,7 @@
         slide.matches('.no-fit,[data-fit="off"],.tight,.ff-recompose,.ff-compact-table,.ff-details,.ff-differences,.ff-simplify')) return normal;
     const body=slide.querySelector(fitBody);
     const choice=body?.querySelector(':scope > :is(ul,ol):only-child > li:nth-child(4)') ? 'columns' :
-      body?.querySelector(':scope > :is(table,.quarto-table):only-child') ? 'table' : null;
+      body?.querySelector(':scope > :is(table,.quarto-table,.ff-fit-table):only-child') ? 'table' : null;
     if (!choice) return normal;
     slide.dataset.ffComposition=choice;
     const alternate=fitSize(slide);
@@ -264,7 +361,7 @@
       if (report) window.dispatchEvent(new CustomEvent('matsugit-fit', {detail: report}));
     }));
   }
-  window.matsugitFit = {measure, schedule, fitSlide, fitAll:() => Reveal.getSlides().map(fitSlide)};
+  window.matsugitFit = {measure, schedule, fitSlide, fitTables, fitAll:() => Reveal.getSlides().map(fitSlide)};
   async function start() {
     const slides = document.querySelector('.reveal .slides');
     if (!slides) return;

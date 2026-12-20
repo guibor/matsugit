@@ -9,6 +9,18 @@ from matsugit.layout import matrix_blocks, slides
 
 @unittest.skipUnless(shutil.which('pandoc'), 'requires Pandoc')
 class MatrixProjectionTests(unittest.TestCase):
+    def test_short_labels_are_measured_only_for_automatic_columns(self):
+        for rule, allowed in [('|---|---|---|', True), ('|----|-------|---------|', False)]:
+            text = f'| Group | Team | Description |\n{rule}\n| **Group 3** | Local office | ' + 'delivery '*15 + '|\n'
+            ast = json.loads(subprocess.check_output(['pandoc','-f','markdown','-t','json'], input=text,text=True))
+            table = ast['blocks'][0]
+            projected = matrix_blocks([copy.deepcopy(table)], text)[0]
+            if allowed:
+                self.assertEqual(projected['c'][0][1], ['ff-fit-table'])
+                self.assertEqual(projected['c'][1], [table])
+            else:
+                self.assertEqual(projected, table)
+
     def test_width_consent_and_repeat_header(self):
         text = (Path(__file__).resolve().parents[1]/'skills/matsugit/assets/matrix-clinic.md').read_text()
         ast = json.loads(subprocess.check_output(['pandoc','-f','markdown','-t','json'], input=text,text=True))

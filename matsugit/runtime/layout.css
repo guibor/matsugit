@@ -112,6 +112,10 @@ body:not(.reveal-viewport) .rows > .row + .row {
   padding:.28em .55em; vertical-align:top; overflow-wrap:break-word; word-break:normal;
 }
 .reveal .slides .content-table table th { text-align:start; }
+/* Avoid a single trailing word when a compact description spans two lines. */
+.reveal .slides section:not(.no-fit,[data-fit="off"]) :is(.content-table,.ff-fit-table,.ff-prose-matrix) :is(th,td) {
+  text-wrap-style:balance;
+}
 .reveal .slides .quotation { font-size:.82em; line-height:1.38; }
 .reveal .slides .quotation p { margin:0 0 .7em; }
 .reveal .slides .quotation p:last-child { margin-bottom:0; }

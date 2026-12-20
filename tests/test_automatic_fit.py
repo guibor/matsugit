@@ -6,6 +6,64 @@ import tempfile
 
 
 class AutomaticFitTests(unittest.TestCase):
+    def test_slide_tables_keep_labels_without_shrinking_or_rewriting(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest('Playwright required')
+        runtime = Path(__file__).resolve().parents[1] / 'matsugit/runtime'
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
+            page = browser.new_page()
+            page.set_content('''<!doctype html><style>
+            section {width:1100px; font:22px/1.2 Arial; transform-origin:top left}
+            table {width:100%;border-collapse:collapse;table-layout:fixed;font:inherit}
+            th,td {padding:6px 12px; text-align:left}
+            </style><section><div class="ff-body"><div class="ff-fit-table">
+            <table><colgroup><col style="width:8%"><col style="width:16%"><col style="width:76%"></colgroup>
+            <thead><tr><th>Group</th><th>Responsible</th><th>Instructions</th></tr></thead>
+            <tbody><tr><td><strong>Group 3</strong></td><td>Local Office + Hub</td>
+            <td>Dispatch all completed orders after the last item has been checked.</td></tr>
+            <tr><td>Group 2</td><td>Local Office</td><td>Keep the original<br>line break.</td></tr></tbody>
+            </table></div></div></section>
+            <script>
+            const slide=document.querySelector('section'),table=slide.querySelector('table'),
+              group=table.parentElement,row=table.rows[1];
+            window.Reveal={getConfig:()=>({width:1100,height:720}),isReady:()=>false};
+            function metrics(){
+              const lines=c=>{const r=document.createRange();r.selectNodeContents(c);
+                return new Set([...r.getClientRects()].map(b=>Math.round(b.top))).size};
+              return {widths:[...row.cells].map(c=>c.offsetWidth),lines:[...row.cells].map(lines),
+                height:table.offsetHeight,font:getComputedStyle(row.cells[0]).fontSize,
+                clipped:[...table.querySelectorAll("th,td")].some(c=>c.scrollWidth>c.clientWidth+1)};
+            }
+            </script>''')
+            page.add_script_tag(path=str(runtime/'fit.js'))
+            before = page.evaluate('metrics()')
+            self.assertGreater(before['lines'][0], 1)
+            source = page.evaluate('table.innerText')
+            fit = 'matsugitFit.fitSlide(slide);metrics()'
+            after = page.evaluate(fit)
+            self.assertEqual(after['lines'][:2], [1, 1])
+            self.assertLessEqual(after['height'], before['height'])
+            self.assertEqual(before['font'], after['font'])
+            self.assertFalse(after['clipped'])
+            self.assertEqual(page.evaluate('table.innerText'), source)
+            for scale in (0.4, 1, 1.3):
+                page.evaluate('s=>slide.style.transform="scale("+s+")"', scale)
+                self.assertEqual(after, page.evaluate(fit))
+            page.evaluate("slide.className='no-fit'")
+            self.assertEqual(before, page.evaluate(fit))
+            page.evaluate("slide.className='';group.className=''")
+            self.assertEqual(before, page.evaluate(fit))
+            page.evaluate("group.className='content-table';group.parentElement.className='me-body'")
+            self.assertEqual(after, page.evaluate(fit))
+            page.evaluate('table.rows[0].cells[0].colSpan=2;table.rows[0].deleteCell(1)')
+            page.evaluate(fit)
+            self.assertEqual(page.evaluate("table.querySelector('col').style.width"), '8%')
+            self.assertEqual(page.evaluate("table.rows[0].cells[0].colSpan"), 2)
+            browser.close()
+
     def test_auto_columns_remeasure_and_respect_authors(self):
         try:
             from playwright.sync_api import sync_playwright

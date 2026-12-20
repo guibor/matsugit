@@ -304,6 +304,10 @@ def matrix_blocks(blocks, source_text=None, *, split=True):
             for spec, share in zip(specs, shares):
                 spec[1] = {'t':'ColWidth', 'c':share}
             original = div(['ff-prose-matrix'], [original])
+        elif managed and original is table and 'tbl-colwidths' not in (source_text or ''):
+            # Quarto emits percentage colgroups even for automatic tables.
+            # Preserve the distinction from author widths across the QMD round trip.
+            original = div(['ff-fit-table'], [table])
         cut = dict(block['c'][0][2]).get('split-after', '') if 'content-table' in roles else ''
         if split and cut.isascii() and cut.isdecimal() and len(cut) < 5 and 0 < int(cut) < len(rows):
             def anchored(node):
