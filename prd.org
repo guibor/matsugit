@@ -1,5 +1,10 @@
 #+title: matsugit product requirements
 
+* Changed requirement: follow the visible slide (2026-12-20)
+Choosing a heading must show its slide even in a narrow, scrolling preview.
+Keep the same slide when the pane changes width. Clicking its title must
+address that slide, with no change to the draft until the author edits it.
+
 * Changed requirement: one approval for a reviewed pull (2026-12-20)
 Share and Git sync must show the revision the author accepted without a
 second approval. A newer remote revision, a different disk write or a new

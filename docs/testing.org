@@ -1,5 +1,10 @@
 #+title: Renderer and workspace regression checks
 
+* Responsive slide navigation (0.39.3)
+=preview-freshness-browser.py= follows the last heading past an incremental
+list. It checks the visible slide and the stored position across narrow and
+wide panes, then navigates back and verifies both the draft and disk.
+
 * Reviewed Git updates (0.39.2)
 =share-browser.py= changes the remote after Compare and before Get changes.
 =git-sync-browser.py= races a disk writer and new typing against the pull

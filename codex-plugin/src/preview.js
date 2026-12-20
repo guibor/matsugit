@@ -189,9 +189,37 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
     const copy = el.cloneNode(true); copy.querySelectorAll('.anchorjs-link,.anchor').forEach(a => a.remove());
     return {key: headingKey(copy.textContent), level: Number(el.getAttribute('aria-level') || el.tagName.slice(1))};
   };
+  // Reveal's scroll view jumps by a percentage of the whole deck. This
+  // can snap one page early, and its current index can lag the visible page.
+  let anchorId;
+  const visibleSlide = () => {
+    if (window.Reveal?.isScrollView?.()) {
+      const content = document.elementFromPoint(innerWidth/2, innerHeight/2)?.closest('.scroll-page-content');
+      const slide = content?.querySelector(':scope > section');
+      if (slide) return slide;
+    }
+    return window.Reveal?.getCurrentSlide();
+  };
+  const showSlide = slide => {
+    anchorId = slide?.id;
+    const page = slide?.closest('.scroll-page');
+    if (page && Reveal.isScrollView?.()) {
+      page.scrollIntoView({behavior:'instant', block:'start'});
+    } else {
+      const indices = slide ? Reveal.getIndices(slide) : position;
+      Reveal.slide(indices.h || 0, indices.v || 0);
+    }
+  };
+  // The switch between paged and scrolling layouts rebuilds the sections.
+  // Look up the settled slide again, rather than retaining a detached node.
+  const keepSlide = () => {
+    if (!anchorId || !innerWidth || !innerHeight) return;
+    const target = document.getElementById(anchorId);
+    if (target && target !== visibleSlide()) showSlide(target);
+  };
   const currentHeading = () => {
     const list = headings();
-    const el = format === 'slides' ? window.Reveal?.getCurrentSlide()?.querySelector('h1,h2,h3,[role="heading"]')
+    const el = format === 'slides' ? visibleSlide()?.querySelector('h1,h2,h3,[role="heading"]')
       : list.filter(el => el.getBoundingClientRect().top <= 120).at(-1) || list[0];
     const current = info(el);
     if (!current) return null;
@@ -224,8 +252,7 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
       currentTarget = el;
       suppressUntil = Date.now() + 1000;
       if (format === 'slides' && window.Reveal?.isReady()) {
-        const indices = Reveal.getIndices(el.closest('section'));
-        Reveal.slide(indices.h, indices.v);
+        showSlide(el.closest('section'));
       } else if (format === 'document') {
         el.dispatchEvent(new Event('matsugit-reveal', {bubbles:true}));
         el.scrollIntoView({block: 'start'});
@@ -235,11 +262,12 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
   });
   if (format==='slides' && token && base && !position?.singleSlide) {
     const affordance=document.createElement('style');
-    affordance.textContent='.reveal .slides section.present h2:hover{cursor:text;text-decoration:underline dotted;text-underline-offset:.18em}';
+    affordance.textContent='.reveal .slides :is(section.present,.scroll-page section) h2:hover{cursor:text;text-decoration:underline dotted;text-underline-offset:.18em}';
     document.head.append(affordance);
     document.addEventListener('click',e=>{
       if (presenting || e.defaultPrevented || e.detail!==1 || e.target.closest('a,button') ||
-          !e.target.closest('section.present h2') || window.getSelection()?.toString()) return;
+          !e.target.closest('section h2') || e.target.closest('section') !== visibleSlide() ||
+          window.getSelection()?.toString()) return;
       post({editSlide:{base,heading:currentHeading()}});
     });
   }
@@ -326,12 +354,16 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
   let pending;
   const report = () => {
     clearTimeout(pending);
-    pending = setTimeout(() => post({matsugitPosition: {
-      format, hash: location.hash, scroll: window.scrollY,
-      heading: currentHeading(), inputTime: lastInput,
-      userNavigation: Date.now() - lastInput < 1500 && Date.now() > suppressUntil,
-      ...(format === 'slides' && window.Reveal ? {...Reveal.getIndices(), slideId: Reveal.getCurrentSlide()?.id || ''} : {}),
-    }}), 100);
+    pending = setTimeout(() => {
+      const slide = format === 'slides' && visibleSlide();
+      if (slide && innerWidth && innerHeight) anchorId = slide.id;
+      post({matsugitPosition: {
+        format, hash: location.hash, scroll: window.scrollY,
+        heading: currentHeading(), inputTime: lastInput,
+        userNavigation: Date.now() - lastInput < 1500 && Date.now() > suppressUntil,
+        ...(slide ? {...Reveal.getIndices(slide), slideId: slide.id || ''} : {}),
+      }});
+    }, 100);
   };
   window.addEventListener('hashchange', report);
   window.addEventListener('scroll', report, {passive: true});
@@ -344,6 +376,8 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
       if (!window.Reveal?.on) { if (++attempts < 100) setTimeout(attach, 100); return; }
       Reveal.on('slidechanged', report);
       const restore = () => {
+        Reveal.getViewportElement?.()?.addEventListener('scroll', report, {passive:true});
+        if (!position.singleSlide) window.addEventListener('resize', () => requestAnimationFrame(keepSlide));
         if (position.singleSlide) {
           // A temporary slide viewer must not turn into Reveal's mobile scroll
           // document, which can move away from the requested slide on resize.
@@ -363,8 +397,7 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
           const matches = headings().filter(el => info(el).key === target.key && info(el).level === target.level);
           slide = (matches[target.occurrence] || matches[0])?.closest('section') || slide;
         }
-        const indices = slide ? Reveal.getIndices(slide) : position;
-        Reveal.slide(indices.h || 0, indices.v || 0);
+        showSlide(slide || null);
         if (document.documentElement.classList.contains('matsugit-opening')) {
           document.documentElement.classList.remove('matsugit-opening');
           Reveal.layout();
@@ -409,6 +442,7 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
         else requestAnimationFrame(() => {
           // The first layout can run before a newly visible iframe has size.
           if (!Reveal.isScrollView?.()) Reveal.layout();
+          keepSlide();
           ready();
         });
       };

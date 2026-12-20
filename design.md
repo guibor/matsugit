@@ -1,5 +1,11 @@
 # matsugit design
 
+In the embedded scrolling preview, follow a heading by scrolling its page
+into view. Reveal's percentage-based jump can snap to the preceding slide.
+Read the slide at the centre of the viewport and retain its ID, not its DOM
+node, across responsive layout changes. The ordinary paged view continues
+to use Reveal's own navigation.
+
 Share compares its original preview with the fast-forward plan. Both pull
 entry points then pass the reviewed Git blob's SHA-256 to the ordinary
 checkpointed acceptance path. Only the matching file can enter the editor.
