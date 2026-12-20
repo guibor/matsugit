@@ -32,7 +32,11 @@ with tempfile.TemporaryDirectory(prefix='matsugit-cursor-editing-') as temporary
                 if time.monotonic() > deadline:
                     raise AssertionError(frame.locator('body').inner_text())
                 page.wait_for_timeout(100)
+            frame.get_by_role('button', name='Preview settings').click()
             frame.locator('#auto').uncheck()
+            page.keyboard.press('Escape')
+            assert not frame.locator('#auto').is_visible()
+            assert not frame.locator('#auto').is_checked()
             for mode in ('raw', 'visual'):
                 frame.locator(f'[data-editor={mode}]').click()
                 frame.evaluate('''()=>{const e=matsugitWorkspace.editor;

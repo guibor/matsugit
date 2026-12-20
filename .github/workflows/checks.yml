@@ -83,6 +83,7 @@ jobs:
         env:
           MATSUGIT_STANDARD_MCP: '1'
         run: |
+          python3 codex-plugin/tests/cursor-editing-browser.py
           for test in compact-workspace preview-edit slide-selection edit-latency; do
             python3 "codex-plugin/tests/$test-browser.py"
             MATSUGIT_TEST_HOST=cursor python3 "codex-plugin/tests/$test-browser.py"
