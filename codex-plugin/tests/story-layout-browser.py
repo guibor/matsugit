@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix='matsugit-story-layout-') as tmp:
     try:
         ready = json.loads(host.stdout.readline())
         with sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = p.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
             page = browser.new_page(viewport={'width':1440,'height':1000})
             errors=[]; page.on('pageerror',lambda error:errors.append(str(error)))
             page.goto(f'http://127.0.0.1:{ready["port"]}')
@@ -52,6 +52,18 @@ with tempfile.TemporaryDirectory(prefix='matsugit-story-layout-') as tmp:
                 assert Path(ready['source']).read_text() == source
             def position(): return frame.locator('#story-position').inner_text()
             listing=frame.locator('#story-list')
+            def geometry():
+                # A background refresh can replace rows between locator calls.
+                # Compare visible boxes from one render, never a detached node.
+                boxes = listing.evaluate("""root => {
+                    const [first, second] = root.querySelectorAll('.story-slide');
+                    return [root.querySelector('.story-section'), first, second].map(row => {
+                        const {width, height, y} = row.getBoundingClientRect();
+                        return {width, height, y, visible:row.checkVisibility({visibilityProperty:true})};
+                    });
+                }""")
+                assert all(box['visible'] and box['width'] > 0 and box['height'] > 0 for box in boxes), boxes
+                return boxes
             frame.locator('button[data-story-mode="walkthrough"]').click()
             assert frame.locator('#story-size').is_visible()
             assert frame.locator('button[data-story-size="large"]').get_attribute('aria-pressed') == 'true'
@@ -59,9 +71,10 @@ with tempfile.TemporaryDirectory(prefix='matsugit-story-layout-') as tmp:
             assert sections.count() == 4 and slides.count() == 12
             assert frame.get_by_role('button',name='Fold section').count() == 0
             assert position() == 'Section 1 / 4', position()
-            section_height=sections.first.bounding_box()['height']
+            section, first, _ = geometry()
+            section_height=section['height']
             assert section_height >= 400
-            assert abs(section_height-slides.first.bounding_box()['height']) < 2
+            assert abs(section_height-first['height']) < 2
             assert sections.first.evaluate('(el)=>getComputedStyle(el).backgroundColor') != slides.first.evaluate('(el)=>getComputedStyle(el).backgroundColor')
             assert sections.first.locator('.story-title').evaluate('(el)=>getComputedStyle(el).color') == 'rgb(255, 255, 255)'
             # Next/previous stop at section transitions, even without selection.
@@ -78,10 +91,10 @@ with tempfile.TemporaryDirectory(prefix='matsugit-story-layout-') as tmp:
             listing.press('Home')
             frame.locator('button[data-story-size="compact"]').click()
             assert selected() == 0 and position() == 'Section 1 / 4'
-            first=slides.first.bounding_box(); second=slides.nth(1).bounding_box()
+            section, first, second = geometry()
             assert first['width'] < 500 and abs(first['y']-second['y']) < 2
-            assert sections.first.bounding_box()['width'] > first['width']*2
-            assert sections.first.bounding_box()['height'] < section_height
+            assert section['width'] > first['width']*2
+            assert section['height'] < section_height
             assert first['height'] < section_height
             assert slides.first.get_by_role('button',name='Edit slide with AI').count() == 1
             for expected in ('1 / 12','2 / 12','3 / 12','4 / 12','Section 2 / 4'):
@@ -127,7 +140,7 @@ with tempfile.TemporaryDirectory(prefix='matsugit-story-layout-') as tmp:
             frame.locator('button[data-story-mode="overview"]').click()
             assert frame.locator('#story-size').is_hidden()
             assert frame.get_by_role('button',name='Fold section').count() == 4
-            assert sections.first.bounding_box()['height'] < 70
+            assert geometry()[0]['height'] < 70
             frame.locator('button[data-story-mode="walkthrough"]').click()
             assert frame.locator('button[data-story-size="compact"]').get_attribute('aria-pressed') == 'true'
             # Both sizes fit the full and split panes. Capture synthetic examples.
