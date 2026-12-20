@@ -1,5 +1,11 @@
 #+title: Renderer and workspace regression checks
 
+* Standalone demo
+The workspace workflow builds a read-only HTML demo from the automotive
+example. =presentation-browser.py= takes that file as its argument and checks
+navigation, exit and return to editing with fullscreen blocked at desktop and
+phone widths. Select the workspace toolbar independently of dialog headers.
+
 * Responsive slide navigation (0.39.3)
 =preview-freshness-browser.py= follows the last heading past an incremental
 list. It checks the visible slide and the stored position across narrow and

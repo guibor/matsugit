@@ -27,7 +27,8 @@ with sync_playwright() as p:
         frame = page.locator('#preview').element_handle().content_frame()
         assert page.evaluate('matsugitWorkspace.state.format') == 'document'
         assert frame.locator('main').is_visible()
-        assert page.locator('header').is_hidden()
+        toolbar = page.locator('#app > header')
+        assert toolbar.is_hidden()
         bounds = page.locator('#preview').bounding_box()
         assert bounds['width'] == width and bounds['height'] == height
         page.locator('#present-next').click()
@@ -41,7 +42,7 @@ with sync_playwright() as p:
         preview = page.frame_locator('#preview')
         preview.locator('.reveal.ready').wait_for()
         frame = page.locator('#preview').element_handle().content_frame()
-        assert page.locator('header').is_hidden()
+        assert toolbar.is_hidden()
         bounds = page.locator('#preview').bounding_box()
         assert bounds['width'] == width and bounds['height'] == height
         before = frame.evaluate('Reveal.getIndices().h')
@@ -53,7 +54,7 @@ with sync_playwright() as p:
         frame.wait_for_function(f'Reveal.getIndices().h > {before}')
         frame.locator('body').press('Escape')
         page.wait_for_function('!document.body.classList.contains("presenting")')
-        assert page.locator('header').is_visible()
+        assert toolbar.is_visible()
         assert page.evaluate('matsugitWorkspace.state.layout') == 'split'
         assert page.evaluate('matsugitWorkspace.state.format') == 'slides'
         assert page.locator('#sync').is_checked()

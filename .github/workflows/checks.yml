@@ -61,6 +61,11 @@ jobs:
         run: |
           python3 -m pip install --require-hashes -r matsugit/dependencies/export.txt
           python3 -m playwright install --with-deps chromium
+      - name: Present and exit the standalone demo without fullscreen
+        run: |
+          python3 -m matsugit render examples/automotive-story.md --theme default --output "$RUNNER_TEMP/automotive"
+          node codex-plugin/demo.mjs examples/automotive-story.md "$RUNNER_TEMP/automotive" "$RUNNER_TEMP/demo.html"
+          python3 codex-plugin/tests/presentation-browser.py "$RUNNER_TEMP/demo.html"
       - name: Shared links and reading controls
         env:
           MATSUGIT_TEST_SITE_URL: http://team.example.invalid/docs
