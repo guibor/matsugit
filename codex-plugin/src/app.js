@@ -81,7 +81,7 @@ let check;
 let fitBase = null, fitFindings = new Map();
 let rail;
 let publication;
-let refreshRequested = false, copying = false, feedbackTimer;
+let refreshRequested = false, refreshFrame, copying = false, feedbackTimer;
 let incomingDocument = null;
 let noticeMessage = '';
 let lastModelContext = '', contextTimer, currentHostContext = {}, changingDisplayMode = false;
@@ -112,6 +112,7 @@ async function refreshThemes() {
 }
 const actionTimers = new Map();
 function actionFeedback(id, phase, message) {
+  if (id === 'refresh') refreshFrame = undefined;
   const button = $(id);
   clearTimeout(actionTimers.get(id));
   button.dataset.feedback = phase;
@@ -549,8 +550,24 @@ function changeLayout(layout) {
   if (!demo && !state.loading && previewVisible() && state.renderedRevision !== state.revision) render();
 }
 function previewVisible() { return state.layout !== 'source' && (state.layout !== 'story' || state.storyPreview); }
+// A frame can finish loading while Write or Story has it hidden. Reveal may
+// retain the minimum scale even after the pane returns to its original size.
+let previewHidden = false;
+new ResizeObserver(([{contentRect}]) => {
+  const hidden = !contentRect.width || !contentRect.height;
+  if (previewHidden && !hidden && state.format === 'slides') {
+    $('preview').contentWindow?.postMessage({matsugitPreview:previewToken, relayout:true}, '*');
+  }
+  previewHidden = hidden;
+}).observe($('preview'));
 function previewCurrent() {
   return !!displayedBase && displayedBase === state.bases[state.format] && state.renderedRevision === state.revision;
+}
+function finishRefreshFrame() {
+  if (!refreshFrame || refreshFrame !== previewToken) return;
+  if (previewCurrent()) actionFeedback('refresh', 'done', 'Preview refreshed');
+  else if (frameOverdue) actionFeedback('refresh', 'error', 'Preview did not open');
+  else actionFeedback('refresh', '');
 }
 let echo;
 function echoTyping(update) {
@@ -617,6 +634,7 @@ function paintPreviewFreshness() {
 }
 function showPreview(rebuild = false) {
   if (!state.rendered?.[state.format]) return;
+  if (refreshFrame) actionFeedback('refresh', '');
   const frame = $('preview');
   // A separate opaque-origin frame runs Reveal/Mermaid, never the editor's bridge.
   // A real blob URL lets Reveal change fragments without navigating to the app itself.
@@ -624,7 +642,7 @@ function showPreview(rebuild = false) {
   previewToken = crypto.randomUUID();
   displayedBase = null;
   clearTimeout(frameReadyTimer); frameOverdue=false;
-  frameReadyTimer=setTimeout(()=>{frameOverdue=true;paintPreviewFreshness();},15000);
+  frameReadyTimer=setTimeout(()=>{frameOverdue=true;paintPreviewFreshness();finishRefreshFrame();},15000);
   paintPreviewFreshness();
   let position=state.positions[state.format];
   position = {...position, offerBrowser: !$('browser-open').hidden && !!state.path && !demo,
@@ -773,6 +791,7 @@ window.addEventListener('message', event => {
   if (event.data.matsugitReady) {
     if (event.data.base && event.data.base === state.bases[state.format]) {
       displayedBase=event.data.base; clearTimeout(frameReadyTimer); frameOverdue=false;
+      finishRefreshFrame();
     }
     paintPreviewFreshness(); updateModelContext();
     if (!restoredPosition) followSource(); restoredPosition = false; presentationMessage();
@@ -932,7 +951,10 @@ async function render(manual = true) {
     if (sequence === previewSequence) {
       state.rendering = false; refreshControls();
       if (completed && !state.pendingRender && current() && refreshRequested) {
-        refreshRequested = false; actionFeedback('refresh', 'done', 'Preview refreshed');
+        // A complete HTML response isn't visible until this exact frame is ready.
+        refreshRequested = false;
+        refreshFrame = previewToken;
+        if (previewCurrent()) finishRefreshFrame();
       } else if (!state.pendingRender && $('refresh').dataset.feedback === 'busy') actionFeedback('refresh', '');
       if (state.pendingRender) { state.pendingRender = false; debounce = setTimeout(() => render(), 0); }
       else if (revision !== state.revision || format !== state.format) scheduleRender();

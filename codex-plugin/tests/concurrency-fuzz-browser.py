@@ -24,10 +24,12 @@ import time
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
-SEEDS = [int(seed) for seed in os.environ.get('MATSUGIT_FUZZ_SEEDS', '1,2,3,4').split(',')]
+# 1-4 all draw raw mode. 5 and 12 cover Formatted with autosave on and off.
+SEEDS = [int(seed) for seed in os.environ.get('MATSUGIT_FUZZ_SEEDS', '1,2,3,4,5,12').split(',')]
 STEPS = int(os.environ.get('MATSUGIT_FUZZ_STEPS', '28'))
-EXT = re.compile(r'EXT-\d+')
-ME = re.compile(r'ME-\d+')
+# Include the terminator so a search for ME-1: cannot match ME-10:.
+EXT = re.compile(r'EXT-\d+:')
+ME = re.compile(r'ME-\d+:')
 
 
 class Failure(AssertionError):
@@ -115,13 +117,17 @@ def run(seed):
                 disk_ext = set(EXT.findall(content))
                 log.append(label)
 
-            for step in range(STEPS):
+            def accept_pending():
+                nonlocal live_me
                 if E('!!matsugitWorkspace.state.incomingReady'):
                     clean = E('matsugitWorkspace.editor.state.doc.toString() === matsugitWorkspace.state.base')
-                    E('matsugitWorkspace.reload(false,true,null,true)')
+                    E('matsugitWorkspace.reload(false,true,matsugitWorkspace.state.incomingReady.etag,true)')
                     # Accepting a clean incoming version is a deliberate choice.
                     if clean:
                         live_me = {m for m in live_me if m in text()}
+
+            for step in range(STEPS):
+                accept_pending()
                 busy = state()
                 if busy['conflict'] or E('document.getElementById("merge-dialog").open'):
                     resolve(frame, page, log)
@@ -132,7 +138,7 @@ def run(seed):
                                  [6, 2, 3, 1, 4, 2, 2, 3, 1])[0]
                 if op == 'type':
                     counter['me'] += 1
-                    marker = f'ME-{counter["me"]}'
+                    marker = f'ME-{counter["me"]}:'
                     line = f'Author note {marker} written by the person.'
                     if rng.random() < .5:
                         E('(() => { const e = matsugitWorkspace.editor; e.dispatch({selection: {anchor: e.state.doc.length}}); e.focus(); })()')
@@ -167,7 +173,7 @@ def run(seed):
                     live_me -= gone; log.append('undo ' + ','.join(sorted(gone)))
                 elif op in ('ext-target', 'ext-stale', 'ext-amend'):
                     counter['ext'] += 1
-                    marker = f'EXT-{counter["ext"]}'
+                    marker = f'EXT-{counter["ext"]}:'
                     current = source.read_text()
                     if op == 'ext-target':
                         content = insert_line(current, f'Agent note {marker} from the other writer.')
@@ -191,6 +197,8 @@ def run(seed):
             # Settle: let polling, merging and autosave finish.
             page.wait_for_timeout(4000)
             ready_quiet(30)
+            # The final step may itself have been an external edit.
+            accept_pending()
             if state()['conflict'] or E('document.getElementById("merge-dialog").open'):
                 resolve(frame, page, log)
                 live_me = {m for m in live_me if m in text()}
@@ -202,7 +210,7 @@ def run(seed):
             ready_quiet(30)
             check('settle')
             final = state()
-            if any(final[k] for k in ('saving', 'merging', 'loading')):
+            if any(final[k] for k in ('saving', 'merging', 'loading')) or E('!!matsugitWorkspace.state.incomingReady'):
                 raise Failure(f'workspace stayed busy: {final}')
             if not final['conflict'] and not final['dirty'] and source.read_text() != text():
                 raise Failure('editor says saved but the file differs')

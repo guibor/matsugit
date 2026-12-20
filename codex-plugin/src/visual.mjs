@@ -6,7 +6,7 @@ import {parser, GFM} from '@lezer/markdown';
 import {createElement, Bold, Italic, Link, Pencil, Ellipsis, BookOpen, MessageSquarePlus, Sparkles, ExternalLink} from 'lucide';
 import {structure} from './structure.mjs';
 import {columnGroups} from './column-targets.mjs';
-import {layoutControl, layoutEditAllowed} from './layout-edit.mjs';
+import {insertsLinesBefore, layoutControl, layoutEditAllowed} from './layout-edit.mjs';
 
 export const visualMode = StateEffect.define();
 const md = parser.configure(GFM);
@@ -436,7 +436,7 @@ export function visualExtensions(actions) {
     // hidden syntax. Deliberate deletion of the whole heading still works.
     for (const c of changes) {
       const line=tr.startState.doc.lineAt(c.from), title=editableHeading(tr.startState,line);
-      if (!title || (c.from<=line.from && c.to>=line.to)) continue;
+      if (!title || (c.from<=line.from && c.to>=line.to) || insertsLinesBefore(c,line.from)) continue;
       if (c.from<title.from || (title.to<line.to && c.to>title.to)) return [];
     }
     if (layoutEditAllowed(tr.startState.doc.toString(), changes)) {

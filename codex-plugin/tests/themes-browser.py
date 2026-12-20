@@ -97,12 +97,28 @@ with tempfile.TemporaryDirectory(prefix='matsugit-theme-catalog-') as temporary:
                 }''')
                 assert not toolbar['overlaps'], (width, toolbar['overlaps'])
                 assert all(control['left'] >= 0 and control['right'] <= width for control in toolbar['controls']), (width, toolbar)
+                options = frame.locator('#preview-options')
+                compact = options.is_visible()
+                if compact:
+                    assert not frame.locator('#theme').is_visible()
+                    options.click()
+                    assert options.get_attribute('aria-expanded') == 'true'
                 theme_box = frame.locator('#theme').bounding_box()
                 refresh_box = frame.locator('#refresh').bounding_box()
+                assert theme_box and refresh_box, (width, theme_box, refresh_box)
                 assert theme_box['x'] >= 0 and theme_box['x'] + theme_box['width'] <= width
-                assert theme_box['x'] + theme_box['width'] <= refresh_box['x']
+                if compact:
+                    panel = frame.locator('#preview-preferences').bounding_box()
+                    assert panel['x'] >= 0 and panel['x'] + panel['width'] <= width, (width, panel)
+                    assert panel['y'] >= refresh_box['y'] + refresh_box['height'], (width, panel, refresh_box)
+                else:
+                    assert theme_box['x'] + theme_box['width'] <= refresh_box['x']
                 if width in (320, 390, 700, 1440):
                     page.screenshot(path=str(shots / f'themes-{width}.png'))
+                if compact:
+                    page.keyboard.press('Escape')
+                    assert not frame.locator('#theme').is_visible()
+                    assert frame.evaluate('document.activeElement.id') == 'preview-options'
             assert source.read_bytes() == original
             assert not errors, errors
             browser.close()

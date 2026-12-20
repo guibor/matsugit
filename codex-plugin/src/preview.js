@@ -123,6 +123,10 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
   }
   window.addEventListener('message', event => {
     if (event.source !== parent || event.data?.matsugitPreview !== token) return;
+    if (event.data.relayout && format === 'slides' && window.Reveal?.isReady()) {
+      requestAnimationFrame(() => Reveal.layout());
+      return;
+    }
     if (typeof event.data.presenting === 'boolean') {
       presenting = event.data.presenting;
       document.documentElement.classList.toggle('matsugit-editable-slide',format==='slides' && !presenting);
@@ -400,7 +404,13 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
           });
         }
         document.documentElement.classList.remove('matsugit-positioning');
-        post({matsugitReady: true, base});
+        const ready = () => post({matsugitReady: true, base});
+        if (position.variant || position.singleSlide || !innerWidth || !innerHeight) ready();
+        else requestAnimationFrame(() => {
+          // The first layout can run before a newly visible iframe has size.
+          if (!Reveal.isScrollView?.()) Reveal.layout();
+          ready();
+        });
       };
       if (Reveal.isReady()) restore(); else Reveal.on('ready', restore);
     };

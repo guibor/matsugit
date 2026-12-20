@@ -147,11 +147,16 @@ try:
         wait_until(frame, '!matsugitWorkspace.state.rendering && matsugitWorkspace.state.renderedRevision === matsugitWorkspace.state.revision')
         assert source.read_text().startswith('<!-- unsaved edit -->')
         print('Superseded render canceled; queued manual refresh verified', flush=True)
-        frame.evaluate("matsugitWorkspace.editor.dispatch({changes:{from:0,to:0,insert:'Local draft\\n'}})")
+        frame.evaluate("""() => {
+          const e = matsugitWorkspace.editor;
+          e.dispatch({changes:{from:0, to:e.state.doc.line(1).to, insert:'Local draft'}});
+        }""")
         source.write_text('# External agent edit\n')
         frame.evaluate('matsugitWorkspace.reload()')
-        # Save now opens review; it must not silently overwrite the external edit.
-        ui.locator('#save').click()
+        # An unknown writer needs acceptance before a same-line conflict can be resolved.
+        ui.locator('#accept-update').wait_for()
+        assert ui.locator('#save').is_disabled()
+        ui.locator('#accept-update').click()
         ui.locator('#merge-dialog').wait_for(state='visible')
         ui.locator('#merge-cancel').click()
         assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString().startsWith("Local draft")')
@@ -191,9 +196,14 @@ try:
         frame = page.frames[1]
         wait_until(frame, '!!window.matsugitWorkspace?.state.etag', 30)
         ui = page.frame_locator('#app')
+        ui.locator('#preview-options').click()
         ui.locator('#auto').uncheck()
+        page.keyboard.press('Escape')
         assert frame.evaluate('matsugitWorkspace.state.uri') == 'host://selected/pilot'
         source.write_text('# Clean external edit without a notification\n')
+        ui.locator('#accept-update').wait_for()
+        assert not frame.evaluate('matsugitWorkspace.state.base.startsWith("# Clean external edit")')
+        ui.locator('#accept-update').click()
         wait_until(frame, 'matsugitWorkspace.state.base.startsWith("# Clean external edit")', 15)
         frame.evaluate("matsugitWorkspace.editor.dispatch({changes:{from:0,to:0,insert:'Host draft\\n'}})")
         frame.evaluate('matsugitWorkspace.save()')

@@ -1,5 +1,11 @@
 #+title: matsugit product requirements
 
+* Changed requirement: visible preview and safe paste (2026-12-19)
+Permit pasting complete lines above headings and layout boundaries while
+protecting the actual marks. Refresh must wait for the matching displayed
+revision before claiming success. Reopening a hidden slide preview must
+recover its visible size without changing the selected slide.
+
 * Changed requirement: responsive authoring with one source (2026-12-19)
 Keep Write, Story and Preview distinct from Document and Slides. Allow
 unambiguous plain text edits from the preview, with one Undo and no direct

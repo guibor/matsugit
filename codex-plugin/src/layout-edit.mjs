@@ -3,12 +3,18 @@ import {structure} from './structure.mjs';
 
 export const layoutControl = Annotation.define();
 
+// A paste can end just before the first character of a protected line.
+// The delimiter still starts its own line. Reparse to verify its matching end.
+export function insertsLinesBefore(change, from) {
+  return change.from === change.to && change.from === from && change.insert.endsWith('\n');
+}
+
 // Protect the paired container, not its prose. Whole-container removal remains
 // possible, while a selection ending halfway through a boundary cannot break it.
 export function layoutEditAllowed(source, changes) {
   const parsed = structure(source);
   const touches = (change, from, to) => change.from === change.to
-    ? change.from >= from && change.from <= to
+    ? change.from >= from && change.from <= to && !insertsLinesBefore(change, from)
     : change.from < to && change.to > from;
   for (const block of parsed.blocks.filter(b => b.endFrom !== undefined)) {
     const whole = changes.some(c => c.from <= block.from && c.to >= block.to);

@@ -42,6 +42,17 @@ with tempfile.TemporaryDirectory(prefix='matsugit-layout-edit-') as tmp:
               return e.state.doc.toString()===before;
             }''')
             wait(frame,"document.getElementById('notice-text').textContent.includes('Layout boundary protected')")
+            # A complete paragraph ending just before the fence or column title
+            # is a valid paste, not an attempt to edit the marker itself.
+            for marker in [':::: columns', '#### Right', '## Slide 2']:
+                assert frame.evaluate(r'''marker => {
+                  const e=matsugitWorkspace.editor, before=e.state.doc.toString(), from=before.indexOf(marker);
+                  const insert='Extra context.\n\n';
+                  e.dispatch({changes:{from,insert},userEvent:'input.paste'});
+                  return e.state.doc.toString()===before.slice(0,from)+insert+before.slice(from);
+                }''', marker)
+                frame.locator('#undo').click()
+                assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')==deck
             # Prose remains editable, and the safe ratio control can alter its fence.
             frame.evaluate('''() => { const e=matsugitWorkspace.editor,p=e.state.doc.toString().indexOf('Other words');
               e.dispatch({changes:{from:p,to:p+5,insert:'Better'},selection:{anchor:p},userEvent:'input.type',scrollIntoView:true}); }''')

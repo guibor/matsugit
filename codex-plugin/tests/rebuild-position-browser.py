@@ -33,6 +33,23 @@ def exercise(page,frame):
     h['wait'](frame,'matsugitWorkspace.state.positions.slides.h===0')
     append('Next day')
     assert preview().evaluate("Reveal.getCurrentSlide().querySelector('h2').textContent")=='Pickup'
+    # A flat slide can become part of a vertical stack in a full rebuild.
+    # Hide the frame as soon as it mounts, then reopen it at the original size.
+    frame.evaluate(r"""() => {
+      const frame=document.getElementById('preview'), e=matsugitWorkspace.editor;
+      const observe=new MutationObserver(()=>{
+        observe.disconnect();
+        document.querySelector('button[data-layout="source"]').click();
+      });
+      observe.observe(frame,{attributes:true,attributeFilter:['src']});
+      e.dispatch({changes:{from:0,insert:'## Overview\n\nChoose a service.\n\n# Options\n\n'}});
+    }""")
+    h['wait'](frame, "matsugitWorkspace.state.layout==='source' && !matsugitWorkspace.state.rendering")
+    h['wait'](preview(), "!!window.Reveal?.isReady() && !!document.querySelector('.stack #pickup')")
+    frame.locator('#split-view').click()
+    settled()
+    h['wait'](preview(), """Reveal.getCurrentSlide()?.id==='pickup' &&
+        Reveal.getCurrentSlide().querySelector('h2')?.getBoundingClientRect().width > innerWidth*.7""", 10)
     assert Path(frame.evaluate('matsugitWorkspace.state.path')).read_text()==source
 
 with tempfile.TemporaryDirectory() as tmp:

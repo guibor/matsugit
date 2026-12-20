@@ -1,6 +1,11 @@
 #+title: Renderer and workspace regression checks
 
 * Responsive editing (0.39)
+In =rebuild-position-browser.py= a slide moves into a group while its new
+preview is hidden. Check the selected heading's visible width on return, not
+only its index. =preview-freshness-browser.py= delays acknowledgement and
+checks that Refresh does not claim success early.
+
 Run =compact-workspace=, =preview-edit=, =preview-freshness=, =slide-selection=,
 =edit-latency= and =cold-open= with the =-browser.py= suffix in the standard
 and Cursor hosts. Report timings by host and machine. A temporary text echo
@@ -42,7 +47,8 @@ python3 codex-plugin/tests/file-trouble-browser.py
   targeted edits, rewrites from an older read and changes the same lines. Every
   line carries a marker; the test fails if the workspace ever removes another
   writer's line from the file, loses the author's typing, raises a page error or
-  stays busy. Reviews are resolved with "Keep both". Choose runs with
+  stays busy. Reviews are resolved with "Keep both". The default seeds cover
+  both Markdown (1-4) and Formatted (5, 12) with autosave on and off. Choose runs with
   =MATSUGIT_FUZZ_SEEDS=1,2,3= and =MATSUGIT_FUZZ_STEPS=30=.
 - =controls-audit-browser.py= clicks every visible, enabled control in five
   states (saved file, unsaved draft, Story, untitled workspace, Cursor panel)

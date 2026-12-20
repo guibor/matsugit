@@ -19,6 +19,14 @@ test('visual editing protects paired fences and region prefixes, not prose', () 
     {from:0,to:source.length,insert:'## Replacement\n'},
   ]) assert.equal(layoutEditAllowed(source,[change]),true,JSON.stringify(change));
 });
+test('complete lines can precede a protected line without moving or consuming its delimiter', () => {
+  for (const from of [at('::::'), at('#### Right'), source.lastIndexOf('::::')]) {
+    const allowed = insert => layoutEditAllowed(source, [{from, to:from, insert}]);
+    assert.equal(allowed('Added paragraph.\n\n'), true);
+    assert.equal(allowed('Added paragraph.\nBad prefix'), false);
+    assert.equal(allowed(':::: rows\n'), false);
+  }
+});
 test('new unbalanced layouts are refused, complete pasted layouts allowed', () => {
   assert.equal(layoutEditAllowed('Text',[{from:4,to:4,insert:'\n\n::: columns\n'}]),false);
   assert.equal(layoutEditAllowed('Text',[{from:4,to:4,insert:'\n\n::: columns\n\nHi\n\n:::\n'}]),true);

@@ -70,13 +70,35 @@ def exercise(page, frame):
     frame.locator('button[data-format="slides"]').click()
     settled()
     expect_bullets(['Collect at the pickup desk.', 'Choose a delivery window.'])
+    # Hold the actual frame's acknowledgement while the parent has the new HTML.
+    frame.evaluate("window.holdFrame = true")
+    frame.locator('#refresh').click(modifiers=['Shift'])
+    helpers['wait'](frame, "!!window.releaseFrame && !matsugitWorkspace.state.rendering")
+    assert banner.is_visible()
+    assert frame.locator('#refresh').get_attribute('aria-busy') == 'true'
+    frame.evaluate("releaseFrame()")
+    settled()
+    assert frame.locator('#refresh').get_attribute('data-feedback') == 'done'
     disk = Path(frame.evaluate('matsugitWorkspace.state.path'))
     assert disk.read_text() == original
 
+
+# Register before the workspace listener. Both handlers run on window itself.
+hold_ready = """window.addEventListener('message', event => {
+  if (!window.holdFrame || !event.data?.matsugitReady ||
+      event.source !== document.getElementById('preview')?.contentWindow ||
+      event.data.base !== window.matsugitWorkspace?.state.bases.slides) return;
+  event.stopImmediatePropagation();
+  window.releaseFrame = () => {
+    window.holdFrame = false;
+    window.dispatchEvent(new MessageEvent('message', {data:event.data, source:event.source}));
+  };
+});"""
 
 with tempfile.TemporaryDirectory() as tmp:
     source = Path(tmp)/'delivery.md'
     source.write_text(original)
     helpers['session']({'MATSUGIT_TEST_SOURCE':str(source),'MATSUGIT_TEST_OPEN_OPTIONS':
-        json.dumps({'layout':'split','format':'slides','editor':'visual','autosave':False})}, '', exercise)
+        json.dumps({'layout':'split','format':'slides','editor':'visual','autosave':False})}, '', exercise,
+        init_script=hold_ready)
 print('PASS: visible bullets survive resizing and format switches; paused preview updates without saving.')

@@ -1,5 +1,10 @@
 # matsugit design
 
+Whole-line insertions immediately before a protected marker still have to
+pass the layout pair check. A preview refresh completes on the matching
+frame acknowledgement, not on HTML receipt. When a pane returns from zero
+size the host requests layout from the existing frame, not another render.
+
 Markdown remains the only editable model. Preview hints identify an annotated
 line by its literal text; only the parent can resolve an exact, unique range
 in the current draft. A transient text echo never advances preview identity.
