@@ -31,22 +31,39 @@ class OrgBrowserTests(unittest.TestCase):
                         page.wait_for_timeout(800)
                         self.assertEqual(page.evaluate('Reveal.getSlides().length'), 16)
                         texts = []
+                        scroll = page.evaluate('Reveal.isScrollView()')
+                        # Scroll view can report the last fragment's slide even
+                        # when the next slide fills the viewport. Check what
+                        # the reader sees, and allow one key per reveal step.
+                        visible = '''i => {
+                            const s=Reveal.getSlides()[i], r=s.getBoundingClientRect();
+                            return r.height>0 && r.top>=-1 && r.bottom<=innerHeight+1 &&
+                              getComputedStyle(s).visibility==='visible';
+                        }'''
                         for i in range(16):
-                            if page.evaluate('Reveal.isScrollView()'):
+                            if scroll:
                                 if i:
-                                    page.keyboard.press('ArrowRight')
+                                    steps = page.evaluate("i=>Reveal.getSlides()[i-1].querySelectorAll('.fragment').length", i)
+                                    for _ in range(steps + 1):
+                                        if page.evaluate(visible, i):
+                                            break
+                                        top = page.evaluate('Reveal.getViewportElement().scrollTop')
+                                        page.keyboard.press('ArrowRight')
+                                        page.wait_for_function('top=>Reveal.getViewportElement().scrollTop>top', arg=top)
+                                        page.wait_for_timeout(300)
+                                page.wait_for_function(visible, arg=i)
                             else:
                                 page.evaluate('i=>{const n=Reveal.getIndices(Reveal.getSlides()[i]);Reveal.slide(n.h,n.v)}', i)
-                            page.wait_for_function('i=>Reveal.getCurrentSlide()===Reveal.getSlides()[i]', arg=i)
-                            page.wait_for_timeout(300)
-                            info = page.evaluate('''()=>{
-                              const s=Reveal.getCurrentSlide();
+                                page.wait_for_function('i=>Reveal.getCurrentSlide()===Reveal.getSlides()[i]', arg=i)
+                                page.wait_for_timeout(300)
+                            info = page.evaluate('''i=>{
+                              const s=Reveal.getSlides()[i];
                               const parts=[...s.querySelectorAll(':scope>h2,:scope>.ff-claim,:scope>.ff-body,:scope>.ff-takeaway')].filter(e=>e.getBoundingClientRect().height).sort((a,b)=>a.getBoundingClientRect().top-b.getBoundingClientRect().top);
                               return {id:s.id,text:s.innerText.replace(/\\s+/g,' ').trim(),
                                 overflow:s.scrollHeight>s.clientHeight+2||s.scrollWidth>s.clientWidth+2,
                                 overlap:parts.some((e,j)=>j&&e.getBoundingClientRect().top<parts[j-1].getBoundingClientRect().bottom-1),
                                 images:[...s.querySelectorAll('img')].every(e=>e.complete&&e.naturalWidth>0)};
-                            }''')
+                            }''', i)
                             self.assertFalse(info['overflow'] or info['overlap'], (variant, width, i, info))
                             self.assertTrue(info['images'], (variant, i))
                             texts.append(info['text'])

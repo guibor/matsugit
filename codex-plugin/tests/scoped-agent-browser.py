@@ -35,7 +35,9 @@ with tempfile.TemporaryDirectory(prefix='matsugit-scoped-agent-') as folder:
             browser=p.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
             page=browser.new_page(); page.goto(url); frame=page.frames[1]
             wait(frame,'!!window.matsugitWorkspace?.state.etag && !matsugitWorkspace.state.loading')
-            frame.locator('#auto').uncheck()
+            # Exercise the default live preview. Only autosave is opted out.
+            assert frame.locator('#auto').is_checked()
+            assert not frame.locator('#autosave').is_checked()
             before = frame.evaluate(TEXT)
             source.write_text(source.read_text().replace('Saved wording.','Saved wording, refreshed.'))
             wait(frame,'!!matsugitWorkspace.state.incomingReady')
@@ -73,11 +75,14 @@ with tempfile.TemporaryDirectory(prefix='matsugit-scoped-agent-') as folder:
             # Typing during an asynchronous merge invalidates its first result.
             raced_typing=[]
             def type_during_merge(route):
+                # Preview requests may be cancelled as typing continues. Do
+                # not replay unrelated RPCs or delay their responses.
+                if raced_typing or route.request.post_data_json.get('params',{}).get('name')!='matsugit_merge':
+                    return route.continue_()
+                raced_typing.append(True)
                 response=route.fetch()
-                if not raced_typing and route.request.post_data_json.get('params',{}).get('name')=='matsugit_merge':
-                    raced_typing.append(True)
-                    frame.evaluate('''() => {const e=matsugitWorkspace.editor;
-                      e.dispatch({changes:{from:e.state.doc.length,insert:' More typing during merge.'}});}''')
+                frame.evaluate('''() => {const e=matsugitWorkspace.editor;
+                  e.dispatch({changes:{from:e.state.doc.length,insert:' More typing during merge.'}});}''')
                 route.fulfill(response=response)
             page.route('**/rpc',type_during_merge)
             read=tool('matsugit_read_slide',{'path':str(source),'slide':1})
@@ -195,13 +200,14 @@ with tempfile.TemporaryDirectory(prefix='matsugit-scoped-agent-') as folder:
             # replace it when an agent has already advanced the saved revision.
             delayed_save=[]
             def edit_before_save_ack(route):
+                if delayed_save or route.request.post_data_json.get('params',{}).get('name')!='matsugit_save':
+                    return route.continue_()
+                delayed_save.append(True)
                 response=route.fetch()
-                if not delayed_save and route.request.post_data_json.get('params',{}).get('name')=='matsugit_save':
-                    delayed_save.append(True)
-                    frame.evaluate('''() => {const e=matsugitWorkspace.editor;
-                      e.dispatch({changes:{from:e.state.doc.length,insert:'\\nTyped after save started.'}});}''')
-                    read=tool('matsugit_read_slide',{'path':str(source),'slide':1})
-                    tool('matsugit_edit_slide',{'edit_id':read['edit_id'],'edits':[{'old':'Update beside table.','new':'Agent during save.'}]})
+                frame.evaluate('''() => {const e=matsugitWorkspace.editor;
+                  e.dispatch({changes:{from:e.state.doc.length,insert:'\\nTyped after save started.'}});}''')
+                read=tool('matsugit_read_slide',{'path':str(source),'slide':1})
+                tool('matsugit_edit_slide',{'edit_id':read['edit_id'],'edits':[{'old':'Update beside table.','new':'Agent during save.'}]})
                 route.fulfill(response=response)
             page.route('**/rpc',edit_before_save_ack)
             frame.locator('#save').click()
