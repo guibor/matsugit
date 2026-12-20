@@ -103,14 +103,27 @@ with tempfile.TemporaryDirectory(prefix='matsugit-story-') as tmp:
             page.screenshot(path=str(shots/'story-overview.png'))
             # Overview and Walkthrough are presentations of the same paired slides.
             assert frame.locator('#story-pane').get_attribute('data-story-mode') == 'overview'
-            first = frame.locator('.story-slide').first
-            overview_height = first.bounding_box()['height']
+            # A controls refresh replaces the rows. Read both boxes in the same
+            # frame so a detached row cannot be mistaken for a missing heading.
+            def story_boxes():
+                return frame.locator('#story-list').evaluate("""list => {
+                    const box = selector => {
+                        const row = list.querySelector(selector);
+                        if (!row?.checkVisibility({visibilityProperty: true})) return null;
+                        const {x, width, height} = row.getBoundingClientRect();
+                        return {x, width, height};
+                    };
+                    return {slide: box('.story-slide'), section: box('.story-section')};
+                }""")
+            overview = story_boxes()
             revision = frame.evaluate('matsugitWorkspace.state.revision')
-            assert overview_height < 75
-            assert first.bounding_box()['x'] > frame.locator('.story-section').first.bounding_box()['x']
-            first.focus()
+            assert all(box and box['width'] > 0 and box['height'] > 0 for box in overview.values()), overview
+            assert overview['slide']['height'] < 75, overview
+            assert overview['slide']['x'] > overview['section']['x'], overview
+            frame.locator('.story-slide').first.focus()
             frame.locator('button[data-story-mode="walkthrough"]').click()
-            assert first.bounding_box()['height'] > 300
+            slide = story_boxes()['slide']
+            assert slide and slide['height'] > 300, slide
             assert frame.locator('#story-position').inner_text() == '1 / 4'
             assert 'Segment' not in frame.locator('#story-list').inner_text()
             assert not frame.locator('#preview-pane').is_visible()
