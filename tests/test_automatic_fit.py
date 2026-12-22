@@ -6,6 +6,42 @@ import tempfile
 
 
 class AutomaticFitTests(unittest.TestCase):
+    def test_design_review_counts_text_not_stretched_boxes_and_never_changes_content(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest('Playwright required')
+        runtime = Path(__file__).resolve().parents[1] / 'matsugit/runtime'
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
+            page = browser.new_page()
+            page.set_content('''<!doctype html><style>
+            section {width:1000px; font:22px/1.2 sans-serif; transform-origin:top left}
+            .columns {display:grid; grid-template-columns:1fr 1fr}
+            h2 {font:32px/1.25 monospace; width:30ch}
+            </style><section>
+            <h2>abcdefghij abcdefghij abcdefgh GO</h2>
+            <div class="ff-body"><div class="columns">
+            <div class="column"><p>One<br>Two<br>Three<br>Four<br>Five<br>Six</p></div>
+            <div class="column"><p>One <strong>point</strong><br>Two</p></div>
+            </div></div><aside class="notes"><p style="font-size:10px">Private notes</p></aside>
+            </section><script>const slide=document.querySelector('section');
+            window.Reveal={getConfig:()=>({width:1000,height:720}),isReady:()=>false};</script>''')
+            page.add_script_tag(path=str(runtime/'fit.js'))
+            original = page.evaluate('slide.innerHTML')
+            self.assertTrue(page.evaluate('slide.querySelector(".column").offsetHeight===slide.querySelector(".column:last-child").offsetHeight'))
+            for scale in (0.35, 1, 1.5):
+                page.evaluate('s=>slide.style.transform="scale("+s+")"', scale)
+                result = page.evaluate('matsugitFit.measure(slide).design')
+                self.assertEqual(result['columns'], [6, 2])
+                self.assertEqual(result['longest'], 6)
+                self.assertEqual(result['shortEnd'], 'Title')
+                self.assertEqual(result['bodySize'], 22)
+                self.assertEqual(page.evaluate('slide.innerHTML'), original)
+            page.evaluate("slide.querySelector('h2').innerHTML='An intentional<br>break'")
+            self.assertEqual(page.evaluate('matsugitFit.measure(slide).design.shortEnd'), '')
+            browser.close()
+
     def test_slide_tables_keep_labels_without_shrinking_or_rewriting(self):
         try:
             from playwright.sync_api import sync_playwright

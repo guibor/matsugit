@@ -60,6 +60,70 @@
     }
     return '';
   }
+  // Read actual text lines, not the (often stretched) boxes of grid items.
+  // This is advisory, after fitting, never inside a scale/width trial.
+  function designReview(slide, scale, width) {
+    const body=slide.querySelector('.ff-body,.me-body') || slide;
+    const range=document.createRange();
+    let budget=480, rectangles=1600;
+    function lines(el) {
+      const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT), rows=[];
+      for (let node; (node=walker.nextNode());) {
+        if (--budget<0 || rectangles<=0) return [];
+        const parent=node.parentElement;
+        if (!node.data.trim() || parent.closest(excluded+',svg,.ff-full-text,script,style,.footnote-ref') ||
+            getComputedStyle(parent).visibility!=='visible') continue;
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) {
+          if (--rectangles<0) return [];
+          if (!rect.width || !rect.height) continue;
+          const y=rect.top+rect.height/2, last=rows.at(-1);
+          if (last && Math.abs(last.y-y)<rect.height*.45) {
+            last.left=Math.min(last.left,rect.left);
+            last.right=Math.max(last.right,rect.right);
+          } else rows.push({y,left:rect.left,right:rect.right});
+        }
+      }
+      return rows.map(row=>(row.right-row.left)/scale);
+    }
+    const result={shortEnd:'',longest:0,kind:'',bodySize:0,columns:[],imbalance:0};
+    for (const [name,selector] of [['Title','h2,h1'],['Claim','.ff-claim,.me-claim'],['Takeaway','.ff-takeaway,.me-takeaway']]) {
+      const el=slide.querySelector(selector);
+      if (!el || !shown(el) || el.querySelector('br')) continue;
+      const widths=lines(el);
+      if (widths.length>1 && widths.at(-1)<Math.max(...widths)*.17 && Math.max(...widths)>width*.4) {
+        result.shortEnd=name;
+        break;
+      }
+    }
+    const content='li,p,th,td,pre';
+    for (const el of body.querySelectorAll(content)) {
+      if (budget<=0 || rectangles<=0) break;
+      if (!shown(el) || el.closest('.ff-claim,.me-claim,.ff-takeaway,.me-takeaway,.source,.ff-source,.me-source,.footnotes') ||
+          el.matches('p:is(li *,td *,th *),li:has(ul,ol)')) continue;
+      const rows=lines(el);
+      if (!rows.length) continue;
+      const size=Math.round(parseFloat(getComputedStyle(el).fontSize)*10)/10;
+      result.bodySize=Math.min(result.bodySize || size,size);
+      if (rows.length>result.longest) {
+        result.longest=rows.length;
+        result.kind=el.closest('td,th')?'Table cell':el.matches('li')?'Bullet':el.matches('pre')?'Code block':'Paragraph';
+      }
+    }
+    for (const group of body.querySelectorAll('.columns,.ff-columns,.me-columns,.ff-comparison')) {
+      const parts=[...group.children].filter(c=>c.matches('.column,.ff-column,.me-column,.ff-region') && shown(c));
+      if (![2,3].includes(parts.length) || group.querySelector('img,svg,video,canvas,iframe,table,pre')) continue;
+      if (parts.some(p=>Math.abs(p.getBoundingClientRect().top-parts[0].getBoundingClientRect().top)>4*scale)) continue;
+      const heights=parts.map(p=>lines(p).length);
+      if (!Math.min(...heights) || Math.max(...heights)<4) continue;
+      const imbalance=1-Math.min(...heights)/Math.max(...heights);
+      if (imbalance>result.imbalance) {
+        result.columns=heights;
+        result.imbalance=imbalance;
+      }
+    }
+    return result;
+  }
   function measure(slide, review = true) {
     if (!slide || !shown(slide) || !slide.offsetWidth) return null;
     const box = slide.getBoundingClientRect(), scale = box.width / slide.offsetWidth;
@@ -89,6 +153,7 @@
     }));
     return {id: slide.id, title: slide.querySelector('h1,h2')?.textContent || slide.id,
       readingIssue:review ? readingIssue(slide, tolerance) : '',
+      design:review ? designReview(slide,scale,width) : null,
       overflow, overlap, broken: [...slide.querySelectorAll('img')].some(el => shown(el) && el.complete && !el.naturalWidth)};
   }
   const applied = new WeakMap();

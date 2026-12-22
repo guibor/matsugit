@@ -57,9 +57,20 @@ try:
         wait("Array.from(document.querySelectorAll('.layout-options small')).every(el=>el.textContent!=='Rendering')")
         assert 'Preview unavailable' not in dlg.inner_text()
         assert 'Recommended' in dlg.inner_text()
+        assert dlg.locator('.recommended').count()==1
+        assert 'px text' in dlg.locator('.recommended small').inner_text()
+        assert 'Measuring' not in dlg.locator('.layout-summary').inner_text()
+        previews=dlg.locator('iframe')
+        assert abs(previews.first.bounding_box()['y']-previews.nth(1).bounding_box()['y'])<2
+        assert draft()==original
         if os.getenv('MATSUGIT_EVIDENCE_SHOTS'):
             page.wait_for_timeout(2200)
             page.screenshot(path=os.environ['MATSUGIT_EVIDENCE_SHOTS']+'/compare.png')
+        page.set_viewport_size({'width':360,'height':640})
+        dlg.evaluate('el=>el.scrollTop=el.scrollHeight')
+        assert dlg.evaluate('el=>el.scrollWidth<=el.clientWidth')
+        assert dlg.get_by_role('button',name='Close').bounding_box()['y']>=0
+        page.set_viewport_size({'width':1400,'height':840})
         item.click(timeout=10000)
         assert '## Trial results need a second look {#results .ff-recompose}' in draft()
         frame.locator('#undo').click()

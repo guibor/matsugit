@@ -48,7 +48,13 @@ The side-by-side icon puts the editor next to the result. On a narrow screen
 sentence or bullet and click the pencil to edit its Markdown line. Repeated
 or formatted text stays in the editor. Apply is undoable and does not publish.
 
-In Formatted, =Left column= and =Right column= show where stacked text appears
+In Formatted, the bar above your words names what you are editing, such as
+=Slide title=, =Claim= or =Takeaway=. The pencil selects a heading's words
+without its level or ID. Use the text style menu to change a heading level
+or make a standalone paragraph a heading. Click a link or an explanation
+to edit its target or note in the bar. Bold and italic show the current style.
+
+=Left column= and =Right column= show where stacked text appears
 on the slide. These labels are not part of the file or the export.
 To add to a column, click the empty space beside its words in the slide
 preview. The editor places the caret at the end of that column; press Enter
@@ -82,7 +88,9 @@ Select prose and choose =Explain= to attach a definition and optionally a
 supporting section. In either HTML view, open the supporting evidence in place
 or follow the link and use Back. Find searches the file and its glossary.
 In Slides, =Check > Compare layouts= previews alternative treatments for the
-current heading. Only Apply changes the draft. See [[file:skills/matsugit/assets/evidence.md][an editable example]].
+current heading. Read the reason for a recommendation, including text size
+and how many lines a column uses. Only Apply changes the draft. See
+[[file:skills/matsugit/assets/evidence.md][an editable example]].
 
 ** Shape the story before the slides
 

@@ -90,6 +90,25 @@ selects only the heading text; change its markup in the Markdown view. Table
 widgets count parsed delimiters rather than nonempty cells so a click addresses
 the same column displayed. Apply is separate from saving the containing file.
 
+The Formatted toolbar and decorations use the same CodeMirror selection,
+syntax tree and source outline. The editor keeps no parallel rich-text draft.
+Paired inline nodes expose an editable label and retain the surrounding
+Markdown. A user edit that would join a heading to prose, remove hidden
+content in one keystroke or split a link is blocked at the transaction
+boundary. Enter keeps heading attributes on the first line. The text style
+menu edits only a top-level standalone block's heading prefix. Demotion
+never discards an ID or exposes a hidden attribute as prose. Quoted
+takeaways retain a quote prefix per line on paste, split and join. Whole-section
+selections, deliberate layout controls, history and external reconciliation
+keep their own semantics. A late or repeated preview readiness signal
+must replay the pending draft for that frame, not discard newer typing.
+
+Slide review measures text rectangles after fitting. It counts real lines
+instead of stretched column boxes, normalizes for preview zoom and bounds
+the text walk. Comparison waits for measurements or timeouts. It excludes
+variants with missing content, hidden detail or fit problems, and favors
+the author's layout on close results. Only Apply edits heading attributes.
+
 The first-run title shortcut selects real text in the disposable tour, not a
 second editor. The Visual selection toolbar edits the same draft as Markdown.
 A section link and its destination ID are one transaction. Story and Add share

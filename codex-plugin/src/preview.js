@@ -419,17 +419,14 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
             Reveal.layout();
             window.matsugitFit?.fitSlide(current);
             const check=window.matsugitFit?.measure(current);
-            const boxes=[...current.querySelectorAll('.column,.ff-region')].map(col=>{
-              const range=document.createRange();range.selectNodeContents(col);
-              return range.getBoundingClientRect().height;
-            }).filter(Boolean);
             const selector={'ff-details':'.ff-expand','ff-simplify':'.ff-expand',
               'ff-recompose':':is(.ff-body,.me-body)>:is(ul,ol)>li:nth-child(3)',
               'ff-differences':'.ff-diff-row','ff-compact-table':'table'}[position.variant];
-            post({layoutReport:{available:!!slide && (!selector || !!current.querySelector(selector)),
+            post({layoutReport:{available:!!slide && current===slide && (!selector || !!current.querySelector(selector)),
               measured:!!check,scale:Number(current.dataset.ffFitScale)||1,
               compact:current.dataset.ffFitSpacing==='compact',issue:check?.readingIssue,broken:check?.broken,
-              imbalance:boxes.length===2?1-Math.min(...boxes)/Math.max(...boxes):0,
+              design:check?.design,imbalance:check?.design?.imbalance || 0,
+              concealed:current.querySelectorAll('.ff-condensed').length,
               overflow:check?.overflow || check?.overlap}});
             };
             requestAnimationFrame(()=>requestAnimationFrame(measure));

@@ -24,6 +24,7 @@ import {rendererFinding, setupProblem} from './check.mjs';
 import {createElement, SlidersHorizontal, Ellipsis, FileText, FolderOpen, Save, Download, Undo2, Redo2, RefreshCw, PanelsTopLeft, Columns2, Rows2, Settings2, Plus, History, RotateCcw, Trash2, X, Braces, Presentation, ChevronLeft, ChevronRight, ArrowLeft, Minimize2, Maximize2, Copy, Table2, Check, LoaderCircle, GitCompareArrows, Pencil} from 'lucide';
 import {previewHtml, patchedHtml} from './preview.js';
 import {phraseAction, compareLayouts, editRenderedSlide, editRenderedText} from './reading-tools.mjs';
+import {designTip} from './layout-ranking.mjs';
 import {previewTextRange, textEcho} from './preview-text.mjs';
 import {slidePeek, compareVersions} from './slide-peek.mjs';
 import {structure, headingTargets} from './structure.mjs';
@@ -33,6 +34,7 @@ import {authoringExtensions, recipeCatalogue, compactMarkup, slideSeparators} fr
 import {installRoleHelp} from './role-help.mjs';
 import {delivery} from './delivery.js';
 import {visualExtensions, visualMode} from './visual.mjs';
+import {formatContext} from './format-context.mjs';
 import {preservePassage} from './editor-position.mjs';
 import {slideSpacing, layoutControl} from './layout-edit.mjs';
 import {plainTyping} from './prose-edit.mjs';
@@ -177,6 +179,7 @@ const editor = new EditorView({parent: $('editor'), extensions: [draftSearch, se
   authoringExtensions({isOrg: () => state.name.toLowerCase().endsWith('.org'), enabled: () => !demo && !state.loading, onError: notice,
     reference:(from,to)=>layouts.open({from,to})}),
   visualExtensions({isOrg:()=>state.name.toLowerCase().endsWith('.org'), enabled:()=>!demo&&!state.loading, onError:notice,
+    protected:message=>formatTools.protect(message),
     linkHeading:range=>layouts.open(range),
     phrase:(action,range)=>phraseAction({editor,action,range,enabled:editing,notice,
       ask:(node,prompt)=>agentSlide.open(node,prompt)}),
@@ -348,7 +351,9 @@ check = checkPanel({editor, isOrg, enabled: editing, format: () => state.format,
   askAgent: (slide, suggestion) => agentSlide.open(slide, suggestion)});
 const layouts = gallery({editor, recipes: recipeCatalogue, isOrg, enabled: editing, notice, format:()=>state.format,
   reveal: () => { if (state.layout === 'story' || state.layout === 'render') changeLayout('split'); }});
-editor.dom.addEventListener('matsugit-section-menu',()=>layouts.open(null,'actions'));
+const formatTools=formatContext({root:$('format-context'),editor,enabled:editing,format:()=>state.format,
+  actions:()=>layouts.open(null,'actions'),
+  editPhrase:(action,range)=>phraseAction({editor,action,range,enabled:editing,notice})});
 $('notice-check').onclick = () => check.open();
 $('notice-download').onclick = () => download();
 $('notice-recreate').onclick = async () => {
@@ -391,9 +396,11 @@ function changeEditorMode(mode) {
   refreshSpacing(); scheduleRecovery();
 }
 function refreshSpacing() {
+  const visual=state.editorMode==='visual' && !isOrg();
+  if (visual || state.format==='slides') sourceOutline();
+  formatTools.refresh(visual ? outline : null);
   $('slide-spacing').closest('label').hidden = state.format !== 'slides';
   if (state.format !== 'slides') return;
-  sourceOutline();
   const spacing = isOrg() ? null : slideSpacing(text(), editor.state.selection.main.head, undefined, outline);
   $('slide-spacing').disabled = !spacing || demo || state.loading;
   $('slide-spacing').value = spacing?.active ? 'compact' : 'normal';
@@ -570,14 +577,22 @@ function finishRefreshFrame() {
   else actionFeedback('refresh', '');
 }
 let echo;
-function echoTyping(update) {
-  const canEcho = update && previewVisible() && !presentation && !demo && !isOrg() && $('auto').checked &&
-    !state.conflict && !state.incomingReady && (previewCurrent() || (echo && echo.base === displayedBase));
-  const next = canEcho && textEcho(update,echo);
-  if (!next && !echo) return;
-  echo = next ? {...next,base:displayedBase} : undefined;
+function postEcho() {
+  if (!displayedBase) return;
   $('preview').contentWindow?.postMessage({matsugitPreview:previewToken,base:displayedBase,
     echo:echo ? {original:echo.original,value:echo.value} : null},'*');
+}
+function echoTyping(update) {
+  // A frame can already be visible while its ready event is in transit.
+  // Keep the latest local line for this frame only, without confirming it.
+  const base=state.bases[state.format];
+  const canEcho = update && base && previewToken && previewVisible() && !presentation && !demo && !isOrg() &&
+    $('auto').checked && !state.conflict && !state.incomingReady &&
+    (state.renderedRevision===state.revision || (echo?.base===base && echo.token===previewToken));
+  const next = canEcho && textEcho(update,echo);
+  if (!next && !echo) return;
+  echo = next ? {...next,base,token:previewToken} : undefined;
+  if (base===displayedBase) postEcho();
 }
 const previewPencil = $('edit-preview-text');
 previewPencil.append(createElement(Pencil));
@@ -618,7 +633,7 @@ previewPencil.onpointerenter = () => clearTimeout(pencilTimer);
 previewPencil.onpointerleave = hidePencil;
 $('preview-pane').onpointerleave = hidePencil;
 function paintPreviewFreshness() {
-  if (echo && (echo.base !== displayedBase || !$('auto').checked || state.conflict || state.incomingReady ||
+  if (echo && (echo.token!==previewToken || echo.base!==state.bases[state.format] || !$('auto').checked || state.conflict || state.incomingReady ||
       (!state.rendering && (state.renderError || state.setupIssue)))) echoTyping();
   if (!previewCurrent()) hidePencil();
   const banner=$('preview-stale'), show=!demo && !!state.rendered?.[state.format] && !previewCurrent();
@@ -671,13 +686,17 @@ function changeFormat(format) {
   state.renderedRevision = state.revisions[format] ?? -1;
   for (const button of document.querySelectorAll('[data-format]')) button.setAttribute('aria-pressed', String(button.dataset.format === format));
   if (state.rendered?.[format]) showPreview();
-  else { $('preview').src = 'about:blank'; $('empty').hidden = false; }
+  else {
+    $('preview').src = 'about:blank';
+    $('empty-label').textContent = format==='slides' ? 'Preparing slides' : 'Preparing document';
+    $('empty').hidden = false;
+  }
   if (!demo && !state.loading && state.renderedRevision !== state.revision) render();
   refreshControls(); updateModelContext();
   scheduleRecovery();
 }
 function presentationMessage(extra = {}) {
-  echoTyping();
+  if (presentation) echoTyping();
   hidePencil();
   $('preview').contentWindow?.postMessage({matsugitPreview: previewToken, presenting: !!presentation, ...extra}, '*');
 }
@@ -749,6 +768,11 @@ window.addEventListener('message', event => {
       title:fit.title, from, line:editor.state.doc.lineAt(from).number,
       message:'Check exhibit readability.', how:fit.readingIssue,
     });
+    else if (number && designTip(fit.design)) fitFindings.set(fit.id, {
+      code:'rendered-fit', severity:'tip', slide:number,
+      title:fit.title, from, line:editor.state.doc.lineAt(from).number,
+      message:'Review slide spacing.', how:designTip(fit.design),
+    });
     else fitFindings.delete(fit.id);
     check.refresh();
   }
@@ -795,6 +819,7 @@ window.addEventListener('message', event => {
     }
     paintPreviewFreshness(); updateModelContext();
     if (!restoredPosition) followSource(); restoredPosition = false; presentationMessage();
+    if (echo && echo.base===displayedBase && echo.token===previewToken) postEcho();
   }
   if (['slides', 'document'].includes(event.data?.matsugitFormat)) changeFormat(event.data.matsugitFormat);
   const position = event.data?.matsugitPosition;
@@ -860,7 +885,7 @@ async function render(manual = true) {
     while (job.state === 'rendering') {
       if (!wanted()) { await cancel(initial.job); return; }
       status(job.phase || 'Rendering');
-      if (!state.rendered) $('empty-label').textContent = job.phase || 'Rendering';
+      if (!state.rendered?.[format]) $('empty-label').textContent = job.phase || 'Rendering';
       await new Promise(resolve => setTimeout(resolve, base ? 100 : 350));
       if (!wanted()) { await cancel(initial.job); return; }
       job = await call('matsugit_preview_status', {job: initial.job, ...owner});

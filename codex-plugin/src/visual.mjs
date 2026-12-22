@@ -1,12 +1,13 @@
-import {EditorState, StateEffect, StateField, Prec} from '@codemirror/state';
+import {EditorState, StateEffect, StateField, Prec, Transaction} from '@codemirror/state';
 import {Decoration, EditorView, ViewPlugin, WidgetType, keymap, showTooltip} from '@codemirror/view';
-import {editableHeading, formatProse, headingText, plainTyping} from './prose-edit.mjs';
-import {syntaxTree, syntaxTreeAvailable} from '@codemirror/language';
+import {formatProse, headingText, plainTyping} from './prose-edit.mjs';
+import {foldedRanges, syntaxTree, syntaxTreeAvailable} from '@codemirror/language';
 import {parser, GFM} from '@lezer/markdown';
-import {createElement, Bold, Italic, Link, Pencil, Ellipsis, BookOpen, MessageSquarePlus, Sparkles, ExternalLink} from 'lucide';
+import {createElement, Bold, Italic, Link, Pencil, BookOpen, MessageSquarePlus, Sparkles, ExternalLink} from 'lucide';
 import {structure} from './structure.mjs';
 import {columnGroups} from './column-targets.mjs';
-import {insertsLinesBefore, layoutControl, layoutEditAllowed} from './layout-edit.mjs';
+import {layoutControl, layoutEditAllowed} from './layout-edit.mjs';
+import {editingNote, formattedChange, headingLabel, inlineSpan, takeawayText} from './formatted-edits.mjs';
 
 export const visualMode = StateEffect.define();
 const md = parser.configure(GFM);
@@ -133,37 +134,6 @@ class Bullet extends WidgetType {
   ignoreEvent() { return false; }
 }
 
-class RenameHeading extends WidgetType {
-  toDOM(view) {
-    const button=document.createElement('button');
-    button.type='button';button.className='ff-rename-heading';
-    button.title='Rename heading (F2)';button.setAttribute('aria-label','Rename heading');
-    button.append(createElement(Pencil));
-    button.onmousedown=e=>e.preventDefault();
-    button.onclick=()=>{
-      const line=view.state.doc.lineAt(view.posAtDOM(button)), title=headingText(line);
-      if (title) view.dispatch({selection:{anchor:title.from,head:title.to}});
-      view.focus();
-    };
-    return button;
-  }
-}
-
-class SectionMenu extends WidgetType {
-  toDOM(view) {
-    const button=document.createElement('button');
-    button.type='button'; button.className='ff-rename-heading';
-    button.title='Slide and section actions'; button.setAttribute('aria-label',button.title);
-    button.append(createElement(Ellipsis));
-    button.onmousedown=e=>e.preventDefault();
-    button.onclick=()=>{
-      view.dispatch({selection:{anchor:view.state.doc.lineAt(view.posAtDOM(button)).from}});
-      view.dom.dispatchEvent(new CustomEvent('matsugit-section-menu',{bubbles:true}));
-    };
-    return button;
-  }
-}
-
 class ExportBoundary extends WidgetType {
   toDOM() {
     const el = document.createElement('div');
@@ -224,11 +194,12 @@ export function visualExtensions(actions) {
     const parsed=structure(source);
     const comparisons=parsed.blocks.filter(b=>b.role==='comparison' && b.endFrom!==undefined);
     const optionHeadings=parsed.headings.filter(h=>h.level===4 && comparisons.some(b=>b.startEnd<h.from && h.to<=b.endFrom));
-    const result={tree,source,tables,frontmatter,comparisons,optionHeadings,columns:columnGroups(parsed),exportEnd:parsed.exportEnd};cache.set(state.doc,result);return result;
+    const callouts=parsed.blocks.filter(b=>b.syntax==='callout');
+    const result={tree,source,tables,frontmatter,comparisons,optionHeadings,callouts,columns:columnGroups(parsed),exportEnd:parsed.exportEnd};cache.set(state.doc,result);return result;
   };
   const build = state => {
     if (actions.isOrg()) return {decorations:Decoration.none,atomic:Decoration.none};
-    const {tree,tables,frontmatter,exportEnd,comparisons}=model(state), decorations=[];
+    const {tree,tables,frontmatter,exportEnd,comparisons,callouts}=model(state), decorations=[];
     // Within this interval moving the caret reveals exactly the same markup.
     // Track real syntax boundaries, including multi-line emphasis and quotes.
     const caret = state.selection.main.head;
@@ -265,22 +236,23 @@ export function visualExtensions(actions) {
       decorations.push(Decoration.replace({widget:new DeckSettings(state.doc.sliceString(0,frontmatter)),block:true}).range(0,settingsEnd));
     else for(let line=1;line<=state.doc.lines && state.doc.line(line).from<frontmatter;line++)
       decorations.push(Decoration.line({class:'ff-visual-metadata'}).range(state.doc.line(line).from));
-    let tableIndex=0;
+    let tableIndex=0, hiddenFrom=0, hiddenUntil=0;
     tree.iterate({enter(node) {
       if (node.name==='Document') return;
+      if (node.from>=hiddenFrom && node.from<hiddenUntil) return false;
       if (node.from<frontmatter || ['FencedCode','CodeBlock','HTMLBlock','Image'].includes(node.name)) return false;
       while (tableIndex < tables.length && tables[tableIndex].to <= node.from) tableIndex++;
       if (tables[tableIndex]?.from <= node.from) return false;
       const heading=/^(?:ATX|Setext)Heading([1-6])$/.exec(node.name);
       if (heading) {
         const line = state.doc.lineAt(node.from), title = headingText(line);
+        const attrs={title:'Double-click or press F2 to rename this heading'};
+        if (title && title.from===title.to) attrs['data-empty-heading']='Untitled heading';
         decorations.push(Decoration.line({class:'ff-visual-heading ff-heading-'+heading[1],
-          attributes:{title:'Double-click or press F2 to rename this heading'}}).range(line.from));
+          attributes:attrs}).range(line.from));
         if (node.name.startsWith('ATX') && title) {
           decorations.push(Decoration.replace({}).range(line.from,title.from));
           if (title.to < line.to) decorations.push(Decoration.replace({}).range(title.to,line.to));
-          if (active(node)) decorations.push(Decoration.widget({widget:new RenameHeading(),side:1}).range(line.to));
-          if (active(node)) decorations.push(Decoration.widget({widget:new SectionMenu(),side:2}).range(line.to));
         }
       }
       const mark={StrongEmphasis:'ff-visual-strong',Emphasis:'ff-visual-em',InlineCode:'ff-visual-code',Strikethrough:'ff-visual-strike',Link:'ff-visual-link'}[node.name];
@@ -293,22 +265,40 @@ export function visualExtensions(actions) {
           decorations.push(Decoration.mark({class:'ff-option-placeholder',
             attributes:{title:'Click to replace this example'}}).range(node.from,end));
       }
-      if (mark) decorations.push(Decoration.mark({class:mark}).range(node.from,node.to));
+      if (mark) {
+        const span=inlineSpan(node.node,state.doc);
+        if (span) {
+          const attrs=span.note ? {title:span.note.text} : span.url ? {title:state.sliceDoc(span.url.from,span.url.to)} : {};
+          decorations.push(Decoration.mark({class:span.note ? mark+' ff-visual-note':mark,attributes:attrs}).range(span.start,span.end));
+          decorations.push(Decoration.replace({}).range(node.from,span.start));
+          // A snippet can deliberately select the explanation placeholder.
+          // In that case show that editable text, not its enclosing syntax.
+          if (span.note) bound(span.note.from,span.note.to);
+          if (span.note && state.selection.main.from>=span.note.from && state.selection.main.to<=span.note.to) {
+            decorations.push(Decoration.replace({}).range(span.end,span.note.from));
+            if (span.note.to>span.note.from)
+              decorations.push(Decoration.mark({class:'ff-visual-note-edit'}).range(span.note.from,span.note.to));
+            decorations.push(Decoration.replace({}).range(span.note.to,span.to));
+          } else decorations.push(Decoration.replace({}).range(span.end,span.to));
+          if (span.to>node.to) {hiddenFrom=node.to;hiddenUntil=span.to;}
+        } else decorations.push(Decoration.mark({class:mark}).range(node.from,node.to));
+      }
       if (['HeaderMark','EmphasisMark','CodeMark','StrikethroughMark','LinkMark','URL','LinkTitle'].includes(node.name)) {
         const parent=node.node.parent;
         if (node.name==='HeaderMark' && parent.name.startsWith('ATX') && headingText(state.doc.lineAt(node.from))) return;
-        // Reveal syntax only in the inline construct currently being edited.
+        if (inlineSpan(parent,state.doc)) return;
+        // Leave less common constructs (e.g. reference definitions) editable as source.
         if (!active(parent) && (node.name!=='URL' || parent.name==='Link'))
           decorations.push(Decoration.replace({}).range(node.from,node.to));
       }
       if (node.name==='Blockquote') for (let at=state.doc.lineAt(node.from).number; at<=state.doc.lineAt(node.to).number; at++)
         decorations.push(Decoration.line({class:'ff-visual-quote'}).range(state.doc.line(at).from));
-      // Hide the quote marks of a passage that is not being edited.
-      if (node.name==='QuoteMark' && !active(node.node.parent)) {
+      // A takeaway has a persistent label, even while editing its text.
+      if (node.name==='QuoteMark' && (callouts.some(b=>node.from>=b.from && node.from<b.to) || !active(node.node.parent))) {
         const after=state.doc.sliceString(node.to,node.to+1)===' '?1:0;
         decorations.push(Decoration.replace({}).range(node.from,node.to+after));
       }
-      if (node.name==='ListMark' && !active(node.node.parent) && /^[-+*]$/.test(state.doc.sliceString(node.from,node.to)))
+      if (node.name==='ListMark' && /^[-+*]$/.test(state.doc.sliceString(node.from,node.to)))
         decorations.push(Decoration.replace({widget:new Bullet()}).range(node.from,node.to));
     }});
     for(const table of tables) decorations.push(Decoration.replace({widget:new VisualTable(table,actions),block:true}).range(table.from,table.to));
@@ -338,7 +328,8 @@ export function visualExtensions(actions) {
   });
   const selectionTools = showTooltip.computeN([field, 'selection'], state => {
     const {from,to,empty} = state.selection.main;
-    if (empty || actions.isOrg() || state.readOnly || state.selection.ranges.length !== 1) return [];
+    if (empty || actions.isOrg() || state.readOnly || state.selection.ranges.length !== 1 ||
+        (state.field(field).enabled && editingNote(state))) return [];
     const selected = state.sliceDoc(from,to);
     if (!selected.trim() || /[\n\[\]*`{}<>\\|]/.test(selected)) return [];
     const tree = syntaxTree(state), paragraph = tree.resolveInner(from,1);
@@ -374,13 +365,14 @@ export function visualExtensions(actions) {
     }}];
   });
   const bindings = ['b','i'].flatMap(key => ['Mod','Ctrl'].map(mod=>({key:mod+'-'+key,run:view=>
-    !actions.isOrg() && actions.enabled() && formatProse(view,key==='b'?'**':'*')})));
+    !actions.isOrg() && actions.enabled() && !(view.state.field(field).enabled && editingNote(view.state)) &&
+      formatProse(view,key==='b'?'**':'*')})));
   for (const key of ['Home','End']) {
     const move=(view,extend)=>{
       const state=view.state, sel=state.selection.main, line=state.doc.lineAt(sel.head);
       if (!state.field(field).enabled || actions.isOrg() || state.selection.ranges.length!==1 ||
           state.doc.lineAt(sel.anchor).number!==line.number) return false;
-      const title=editableHeading(state,line);
+      const title=headingLabel(state,line) || takeawayText(line,model(state).callouts);
       // At the end of a visual list, CodeMirror's visual-line End can pass
       // the next (replaced) closing fence. Stop at the actual bullet instead.
       if (!title && key==='End' && /^\s*(?:[-+*]|\d+[.)])\s/.test(line.text) &&
@@ -397,7 +389,7 @@ export function visualExtensions(actions) {
   }
   bindings.push({key:'F2',run:view=>{
     if (!view.state.field(field).enabled || !actions.enabled() || actions.isOrg()) return false;
-    const line=view.state.doc.lineAt(view.state.selection.main.head),title=editableHeading(view.state,line);
+    const line=view.state.doc.lineAt(view.state.selection.main.head),title=headingLabel(view.state,line);
     if (!title) return false;
     view.dispatch({selection:{anchor:title.from,head:title.to},scrollIntoView:true});return true;
   }});
@@ -421,7 +413,7 @@ export function visualExtensions(actions) {
     if ((!placeholder && !heading) || event.target.closest?.('button')) return false;
     const pos=view.posAtDOM(placeholder || heading);
     const range=placeholder ? {from:pos,to:pos+placeholder.textContent.length} :
-      editableHeading(view.state,view.state.doc.lineAt(pos));
+      headingLabel(view.state,view.state.doc.lineAt(pos));
     if (!range) return false;
     event.preventDefault();
     view.dispatch({selection:{anchor:range.from,head:range.to}});view.focus();return true;
@@ -432,26 +424,50 @@ export function visualExtensions(actions) {
     if (plainTyping(tr)) return tr;
     const changes = [];
     tr.changes.iterChanges((from,to,_a,_b,insert) => changes.push({from,to,insert:insert.toString()}));
-    // Backspacing at the first letter or deleting at the last must not eat
-    // hidden syntax. Deliberate deletion of the whole heading still works.
-    for (const c of changes) {
-      const line=tr.startState.doc.lineAt(c.from), title=editableHeading(tr.startState,line);
-      if (!title || (c.from<=line.from && c.to>=line.to) || insertsLinesBefore(c,line.from)) continue;
-      if (c.from<title.from || (title.to<line.to && c.to>title.to)) return [];
+    let adjusted;
+    if (!tr.isUserEvent('input.format')) for (const c of changes) {
+      const {frontmatter,tables,exportEnd,callouts}=model(tr.startState);
+      const sel=tr.startState.selection.main;
+      if (c.to>c.from && sel.empty) {
+        // CodeMirror deletes an atomic widget (or a folded section) in one
+        // keystroke. Require a real selection to remove a whole block.
+        let hidden=tables.some(t=>t.from<c.to && t.to>c.from) ||
+          (exportEnd && exportEnd.from<c.to && exportEnd.to>c.from) ||
+          (frontmatter && c.from<frontmatter-1 && sel.head>=frontmatter);
+        foldedRanges(tr.startState).between(c.from,c.to,(a,b)=>{
+          if (a<c.to && b>c.from) hidden=true;
+        });
+        if (hidden) {
+          queueMicrotask(()=>actions.protected?.('Hidden content protected. Select it before deleting.'));
+          return [];
+        }
+      }
+      const plan=formattedChange(tr.startState,c,frontmatter,callouts);
+      if (plan.blocked || (plan.change!==c && changes.length>1)) {
+        queueMicrotask(()=>actions.protected?.(plan.blocked || 'Edit one formatted range at a time.'));
+        return [];
+      }
+      if (plan.change!==c) {
+        changes[0]=plan.change;
+        adjusted={changes:plan.change,selection:{anchor:plan.cursor ?? plan.change.from+plan.change.insert.length},
+          userEvent:tr.annotation(Transaction.userEvent),scrollIntoView:tr.scrollIntoView};
+      }
     }
     if (layoutEditAllowed(tr.startState.doc.toString(), changes)) {
       // A blank line above the next option is editable on screen, but Pandoc
       // needs that separator after prose. Keep it in the same undo transaction.
       const separators=[];
+      const mapped=adjusted ? tr.startState.changes(changes) : tr.changes;
+      const next=adjusted ? mapped.apply(tr.startState.doc) : tr.newDoc;
       for (const h of model(tr.startState).optionHeadings) {
         if (changes.some(c=>c.from<=h.from && c.to>=h.to)) continue;
         const old=tr.startState.doc.lineAt(h.from);
         if (old.number<2 || tr.startState.doc.line(old.number-1).text.trim()) continue;
-        const line=tr.newDoc.lineAt(tr.changes.mapPos(h.from,1));
-        if (line.number>1 && /^####[ \t]/.test(line.text) && tr.newDoc.line(line.number-1).text.trim())
+        const line=next.lineAt(mapped.mapPos(h.from,1));
+        if (line.number>1 && /^####[ \t]/.test(line.text) && next.line(line.number-1).text.trim())
           separators.push({from:line.from,insert:'\n'});
       }
-      return separators.length ? [tr,{changes:separators,sequential:true}] : tr;
+      return separators.length ? [adjusted || tr,{changes:separators,sequential:true}] : adjusted || tr;
     }
     queueMicrotask(() => actions.onError?.('Layout boundary protected. Edit the words inside it, or switch to Markdown to change the structure.'));
     return [];

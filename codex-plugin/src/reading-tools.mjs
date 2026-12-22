@@ -7,7 +7,7 @@ import {ratioLine, ratioSelect} from './insertions.mjs';
 import {parser} from '@lezer/markdown';
 import {layoutControl} from './layout-edit.mjs';
 import {previewHtml} from './preview.js';
-import {recommendLayout} from './layout-ranking.mjs';
+import {recommendLayout, explainChoice, layoutDescription} from './layout-ranking.mjs';
 import {previewTextChange} from './preview-text.mjs';
 
 function element(tag, label) {
@@ -52,12 +52,32 @@ export function phraseAction({editor,action,range,enabled,notice,ask}) {
   }
   if(action==='ask') return askFor('Review this passage: '+label+'\n');
   const explain=action==='explain', comment=action==='comment';
-  const {dlg,run}=popup(editor,enabled,explain?'Explain':comment?'Comment':'Link to web page');
+  const existing=action==='edit-link' ? range.link : null;
+  const note=action==='edit-note' ? range.link.note : null;
+  const {dlg,run}=popup(editor,enabled,note?'Edit explanation':explain?'Explain':comment?'Comment':existing?'Edit link':'Link to web page');
   const field=element(comment?'textarea':'input'), target=element('select'), actions=element('footer');
-  field.placeholder=comment?'Review request':explain?'Short explanation':'https://';
+  field.placeholder=comment?'Review request':explain || note?'Short explanation':'https://';
   field.setAttribute('aria-label',field.placeholder);
-  field.maxLength=comment?2000:explain?400:2048;
+  field.maxLength=comment?2000:explain || note?400:2048;
   dlg.append(element('blockquote',label),field);
+  if (note) {
+    field.value=note.text;
+    const l=range.link;
+    actions.append(button('Remove explanation',()=>run(()=>({
+      changes:l.url ? {from:l.url.to,to:l.to,insert:')'} : {from:l.from,to:l.to,insert:label},
+      selection:{anchor:l.url?from:l.from,head:l.url?to:l.from+label.length}
+    }))));
+  }
+  if (existing) {
+    field.value=source.slice(existing.url.from,existing.url.to).replace(/^<(.*)>$/,'$1');
+    field.setAttribute('aria-label','Link address');
+    if (!source.slice(existing.to).startsWith('{')) actions.append(button('Remove link',()=>run(()=>{
+      const tip=existing.note;
+      const insert=tip ? '['+label+']{.hover-note title="'+source.slice(tip.from,tip.to)+'"}' : label;
+      const anchor=existing.from+(tip?1:0);
+      return {changes:{from:existing.from,to:existing.to,insert},selection:{anchor,head:anchor+label.length}};
+    })));
+  }
   if(explain) {
     target.setAttribute('aria-label','Supporting section');
     target.add(new Option('No supporting section',''));
@@ -70,7 +90,7 @@ export function phraseAction({editor,action,range,enabled,notice,ask}) {
       askFor('Suggest a short explanation for "'+label+'". Use only the available evidence. Do not edit the file.');
     })));
   }
-  const apply=button(comment?'Add comment':explain?'Add explanation':'Add link',()=>run(()=>{
+  const apply=button(comment?'Add comment':explain?'Add explanation':existing || note?'Apply':'Add link',()=>run(()=>{
     const value=field.value.trim();
     if(!value) throw Error('Enter '+field.placeholder.toLowerCase()+'.');
     if(comment) {
@@ -82,11 +102,16 @@ export function phraseAction({editor,action,range,enabled,notice,ask}) {
         +'Regarding "'+label+'": '+value+'\n\nResponse:\nPending.\n::::\n\n';
       return {changes:{from:end,insert}};
     }
-    if(action==='link') {
-      if(!/^https?:\/\//i.test(value) || /[\s<>"\\]/.test(value) || !URL.canParse(value)) throw Error('Use a full http or https URL.');
+    if(action==='link' || existing) {
+      const section=existing && /^#[\w.-]+$/.test(value);
+      if(!section && (!/^https?:\/\//i.test(value) || /[\s<>"\\]/.test(value) || !URL.canParse(value)))
+        throw Error(existing?'Use a full http or https URL or a #heading.':'Use a full http or https URL.');
+      if (existing) return {changes:{from:existing.url.from,to:existing.url.to,
+        insert:section ? value : '<'+value+'>'}, selection:{anchor:from,head:to}};
       return {changes:{from,to,insert:'['+label+'](<'+value+'>)'}};
     }
     const title=value.replaceAll('\\','\\\\').replaceAll('"','\\"');
+    if (note) return {changes:{from:note.from,to:note.to,insert:title},selection:{anchor:from,head:to}};
     if (!target.value) return {changes:{from,to,insert:'['+label+']{.hover-note title="'+title+'"}'}};
     const {changes}=sectionReference(source,from,Number(target.value),label);
     const link=changes.find(c=>c.from===from);
@@ -260,18 +285,31 @@ export function compareLayouts({editor,from,html,enabled,notice}) {
   const keep=tokens.filter(t=>!variants.includes(t.slice(1)) || t[0]!=='.');
   const options=[['Standard','standard'],['Compact','tight']];
   const body=source.slice(slide.to,slide.end);
-  if (/^\s*(?:\||[-*+]\s|\d+\.\s)/m.test(body)) options.push(['Auto fit','auto-layout']);
+  if (/^\s*(?:\||[-*+]\s|\d+\.\s|:{3,}\s+(?:columns|\{\.columns))/m.test(body)) options.push(['Auto fit','auto-layout']);
   if((body.match(/^\s*(?:[-*+]|\d+\.)\s+/gm)||[]).length>=3) options.push(['Two columns','ff-recompose']);
   if(/^\s*\|.*\|/m.test(body)) options.push(['Compact table','ff-compact-table'],['Differences','ff-differences'],['Expandable cells','ff-details']);
   if(/\*\*|:\s+|[.!?]\s+|<br/i.test(body)) options.push(['Summary + detail','ff-simplify']);
   const {dlg,run}=popup(editor,enabled,'Compare layouts');
   dlg.classList.add('layout-compare');
+  const summary=element('div','Measuring the slide layouts...');
+  summary.className='layout-summary';summary.setAttribute('role','status');dlg.append(summary);
   const grid=element('div');grid.className='layout-options';dlg.append(grid);
   const target={key:slide.key,level:2,occurrence:slides.filter(s=>s.from<slide.from && s.key===slide.key).length};
   const urls=[];
   dlg.addEventListener('close',()=>urls.forEach(url=>URL.revokeObjectURL(url)));
   const active=tokens.find(t=>t[0]==='.' && variants.includes(t.slice(1)))?.slice(1)||'standard';
   const results=[];
+  function rank() {
+    if (results.length!==options.length || results.some(o=>!o.report && !o.timeout)) return;
+    const best=recommendLayout(results,active);
+    summary.textContent=explainChoice(results,active,best);
+    for (const entry of results) {
+      if (entry.variant===best) {
+        entry.item.classList.add('recommended');
+        entry.badge.textContent=entry.variant===active?'Current · Recommended':'Recommended';
+      }
+    }
+  }
   for(const [name,variant] of options) {
     const item=element('section'), frame=element('iframe');
     frame.title=name;frame.sandbox='allow-scripts';frame.referrerPolicy='no-referrer';
@@ -284,23 +322,26 @@ export function compareLayouts({editor,from,html,enabled,notice}) {
       return {changes:{from:slide.from,to:slide.to,insert},selection:{anchor:slide.from}};
     }));
     apply.disabled=true;
-    const message=element('small','Rendering');
-    const entry={variant,message};results.push(entry);
+    const message=element('small','Rendering'), badge=element('span',variant===active?'Current':'');
+    const caption=element('header');
+    caption.append(element('strong',name),badge);
+    const entry={name,variant,item,badge};results.push(entry);
     function onReady(e) {
-      if(e.source!==frame.contentWindow || !e.data?.layoutReport) return;
+      if(e.source!==frame.contentWindow || !e.data?.layoutReport || entry.report || entry.timeout) return;
       entry.report=e.data.layoutReport;
-      const {available}=entry.report;
-      const best=recommendLayout(results,active);
-      for(const {variant:v,report:r,message:m} of results) if(r) {
-        m.textContent=!r.available?'Not applicable':r.overflow?'Still overflows':r.broken?'Missing image':
-          r.issue || [v===active?'Current':'',v===best?'Recommended':'',r.scale<1?Math.round(r.scale*100)+'% type':''].filter(Boolean).join(' / ');
-      }
-      apply.disabled=!available || variant===active;
+      clearTimeout(deadline);
+      const {available,measured}=entry.report;
+      apply.disabled=!available || !measured || variant===active;
+      message.textContent=layoutDescription(entry.report);
+      rank();
     }
     window.addEventListener('message',onReady);
-    const deadline=setTimeout(()=>{if(!entry.report) message.textContent='Preview unavailable';},15000);
+    const deadline=setTimeout(()=>{entry.timeout=true;message.textContent='Preview unavailable';rank();},15000);
     dlg.addEventListener('close',()=>{clearTimeout(deadline);window.removeEventListener('message',onReady);});
-    item.append(frame,apply,message);grid.append(item);
+    apply.textContent='Apply';
+    apply.hidden=variant===active;
+    apply.setAttribute('aria-label','Apply '+name);
+    item.append(caption,frame,message,apply);grid.append(item);
   }
   dlg.showModal();
 }

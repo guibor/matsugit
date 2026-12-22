@@ -84,6 +84,18 @@
         <button id="edit-table" title="Edit table at cursor" aria-label="Edit table at cursor"></button>
         <label class="auto"><span>Spacing</span> <select id="slide-spacing" aria-label="Current slide spacing" title="Spacing on the current slide; text size stays unchanged"><option value="normal">Standard</option><option value="compact">Compact</option></select></label>
       </div>
+      <div id="format-context" role="group" aria-label="Formatted editing" hidden>
+        <div id="format-target">
+          <span id="format-role" role="status" aria-atomic="true"></span>
+          <select id="format-style" aria-label="Text style" title="Change paragraph or heading style" hidden></select>
+        </div>
+        <button id="format-rename" aria-label="Rename heading" title="Rename heading (F2)" aria-keyshortcuts="F2"></button>
+        <button id="format-bold" aria-label="Toggle bold"></button>
+        <button id="format-italic" aria-label="Toggle italic"></button>
+        <button id="format-note" aria-label="Edit explanation" title="Edit explanation"></button>
+        <button id="format-link" aria-label="Edit link" title="Edit link"></button>
+        <button id="format-actions" aria-label="Slide and section actions" title="Slide and section actions" aria-haspopup="dialog"></button>
+      </div>
       <section id="story-pane" aria-label="Story editor" hidden>
         <div class="story-toolbar">
           <div class="segmented" aria-label="Story presentation">

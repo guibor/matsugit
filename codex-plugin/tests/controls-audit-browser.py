@@ -20,7 +20,7 @@ SNAPSHOT = r'''() => {
   const pressed = [...document.querySelectorAll('[aria-pressed],[aria-expanded]')].map(b => (b.id || b.dataset.layout || b.dataset.format || b.dataset.editor || b.dataset.storyMode || b.dataset.storySize || b.dataset.depth || '') + '=' + (b.getAttribute('aria-pressed') ?? b.getAttribute('aria-expanded')));
   const visible = id => $(id) && !$(id).hidden && getComputedStyle($(id)).display !== 'none';
   return JSON.stringify({open, pressed, layout: s.layout, format: s.format, mode: s.editorMode, theme: $('theme').value, presenting: document.body.classList.contains('presenting'),
-    text: w.editor.state.doc.toString(), selection: w.editor.state.selection.main.head, scroll: Math.round(w.editor.scrollDOM.scrollTop),
+    text: w.editor.state.doc.toString(), selection: w.editor.state.selection.toJSON(), scroll: Math.round(w.editor.scrollDOM.scrollTop),
     saving: s.saving, saved: $('save-state').textContent,
     notice: $('notice-text').textContent, feedback: visible('action-feedback') ? $('action-feedback').textContent : '', status: $('status').textContent,
     panels: ['check-panel', 'more-panel', 'role-help', 'story-preview', 'recovery-banner'].map(id => id + ':' + visible(id)).join(','),
@@ -60,11 +60,19 @@ def audit(label, query='', host_mode='', options=None, prepare=None):
     problems, clicked = [], []
     try:
         ready = json.loads(host.stdout.readline())
-        source = Path(ready['source']); original = source.read_text()
+        source = Path(ready['source']); expected = source.read_text()
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
             page = browser.new_page(viewport={'width': 760 if host_mode == 'cursor' else 1440, 'height': 900})
             errors = []
+            writes = []
+            def trace_save(request):
+                if request.method != 'POST' or not request.url.endswith('/rpc'):
+                    return
+                params = json.loads(request.post_data).get('params', {})
+                if params.get('name') == 'matsugit_save':
+                    writes.append(params['arguments']['text'])
+            page.on('request', trace_save)
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.on('download', lambda download: download.cancel())
             page.goto(f'http://127.0.0.1:{ready["port"]}{query}')
@@ -92,6 +100,7 @@ def audit(label, query='', host_mode='', options=None, prepare=None):
                     # exercised by story-browser.py and story-move-browser.py.
                     continue
                 before = frame.evaluate(SNAPSHOT)
+                count = len(writes)
                 # Story repaints its rows; find the control again just before using it.
                 fresh = [c for c in frame.evaluate(CANDIDATES) if (c['id'] or c['label'], c['inStory'], c['inRail']) == key]
                 if not fresh:
@@ -101,7 +110,7 @@ def audit(label, query='', host_mode='', options=None, prepare=None):
                 element = frame.locator(scope + control['selector'] + ':visible').first
                 try:
                     if control['tag'] == 'SELECT':
-                        options_list = element.evaluate('e => [...e.options].map(o => o.value)')
+                        options_list = element.evaluate('e => [...e.options].filter(o => !o.disabled).map(o => o.value)')
                         current = element.input_value()
                         others = [value for value in options_list if value != current]
                         if not others:
@@ -124,12 +133,23 @@ def audit(label, query='', host_mode='', options=None, prepare=None):
                 if after == before:
                     problems.append(f'{name}: enabled but nothing happened')
                 restore(frame, page, before)
+                # Save can be followed by deliberate unsaved formatting.
+                # Match its payload to the draft at click time, then verify
+                # the actual file after every control, not just at the end.
+                if control['id']=='save' and not query:
+                    wait(frame, '!matsugitWorkspace.state.saving')
+                    expected = json.loads(before)['text']
+                    if writes[count:] != [expected]:
+                        problems.append(f'{name}: expected one Save of the current draft')
+                elif len(writes)!=count:
+                    problems.append(f'{name}: unexpected Save request')
+                if source.read_text()!=expected:
+                    problems.append(f'{name}: disk contents differ from the last explicit Save')
                 if errors:
                     problems.append(f'{name}: page error {errors[-1][:160]}')
                     errors.clear()
-            on_disk = source.read_text()
-            if on_disk != original and not frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == on_disk:
-                problems.append('the file changed without a matching Save')
+            if source.read_text()!=expected:
+                problems.append('disk contents changed after the last control')
             browser.close()
     finally:
         host.terminate()

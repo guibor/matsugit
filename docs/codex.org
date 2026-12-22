@@ -647,6 +647,19 @@ Tool options are unchanged: =layout= is still =source=, =render=, =split= or
   are quieter, a block shows one label at its start and a thin rule at its end.
   The outline-depth buttons and =Slide separators= sit behind the sliders button
   beside the mode switch. The =Markdown= view is unchanged.
+- *Edit a heading.* Click its words and use the pencil, double-click, or
+  press =F2=. The selection excludes the heading level, its ID and any link
+  around the whole title. Enter keeps the ID on the heading. Change its
+  level in =Text style=. This menu also turns a standalone paragraph into
+  a heading. A heading with an ID or options cannot be converted directly
+  to a paragraph. Use =Markdown= to remove those attributes deliberately.
+  Switching views does not require Save.
+- *Know what changes.* The bar names the current part of a document or
+  slide, including the column. Its style buttons reflect the caret. Select
+  an existing link or explanation to change or remove it without exposing
+  its syntax. Removing a supporting link keeps the explanation. Both
+  => [!TAKEAWAY]= and =::: takeaway= show as Takeaway. Edit the words
+  without changing which form the file uses.
 - *Slide strip.* A row under the workspace lists the slides by number and
   title. The current slide is highlighted; click one to go there. A red dot
   means =Check= has something to fix on that slide, an amber dot a tip. It is

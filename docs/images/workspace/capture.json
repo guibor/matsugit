@@ -1,10 +1,10 @@
 {
-  "plugin_version": "0.30.1",
+  "plugin_version": "0.40.0",
   "theme": "default",
   "fixture": "examples/automotive-story.md",
   "synthetic": true,
   "fixture_sha256": "680f268f54a2f5ac96043b9b907c3dfdb6c0be9f93656dd03dce299cbc3a3b04",
-  "app_sha256": "0fb659c3565be57ea793b7d0f1d8b17c278963718ceaac38acbdea4d60307cf1",
+  "app_sha256": "b17599c0d3a1f0f42505c18efe665bda93c8349bbe52b5b166ded50a1276be0d",
   "host": "isolated MCP host; real shared plugin UI, not Codex/Cursor desktop chrome",
   "steps": [
     "Visual Markdown alongside the slide",

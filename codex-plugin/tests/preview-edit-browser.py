@@ -13,6 +13,20 @@ gate = """if (window === top) {
     }
     return original(url,options);
   };
+} else {
+  // Hold the first slides frame. A person can start typing as soon as
+  // the text appears, before the frame's acknowledgement arrives.
+  window.addEventListener('message', event => {
+    if (!event.data?.matsugitReady || event.source !== document.getElementById('preview')?.contentWindow) return;
+    const state=window.matsugitWorkspace?.state;
+    if (!state || state.bases[state.format]!==event.data.base) return;
+    window.ack=()=>window.dispatchEvent(new MessageEvent('message',{data:event.data,source:event.source}));
+    if (!window.sentFirst && state.format==='slides') {
+      event.stopImmediatePropagation();
+      window.sentFirst=true;
+      window.firstPending=true;
+    }
+  });
 }"""
 first = 'Compare morning and evening orders.'
 second = 'Compare like shifts before deciding.'
@@ -40,7 +54,11 @@ def exercise(page, frame):
         frame.locator(f'[data-format="{fmt}"]').click()
         before=preview.get_by_text(first,exact=True).first
         before.wait_for(timeout=120000)
-        frame.locator('#preview-stale').wait_for(state='hidden')
+        if fmt=='slides':
+            h['wait'](frame,'!!window.firstPending')
+        else:
+            h['wait'](frame,current)
+            frame.locator('#preview-stale').wait_for(state='hidden')
         # Hold the real preview response. No temporary text belongs to a
         # confirmed revision and Undo must restore it before the worker runs.
         page.evaluate('window.hold=true; window.resume=null')
@@ -52,7 +70,23 @@ def exercise(page, frame):
           }
         }""")
         page.wait_for_function('!!window.resume')
-        preview.get_by_text(first.replace('orders.', 'one two orders.'),exact=True).first.wait_for(timeout=5000)
+        if fmt=='slides':
+            frame.evaluate('window.ack()')
+        updated=preview.get_by_text(first.replace('orders.', 'one two orders.'),exact=True).first
+        updated.wait_for(timeout=5000)
+        # A duplicate readiness message must not roll back a newer draft.
+        updated.evaluate("""() => {
+          window.afterAck=false;
+          const once=event=>{
+            if (event.source!==parent || typeof event.data?.presenting!=='boolean') return;
+            window.removeEventListener('message',once);
+            window.afterAck=true;
+          };
+          window.addEventListener('message',once);
+        }""")
+        frame.evaluate('window.ack()')
+        frame.locator('#preview').element_handle().content_frame().wait_for_function('window.afterAck',timeout=5000)
+        assert updated.is_visible()
         assert frame.locator('#preview-stale').is_visible()
         assert not frame.evaluate(current)
         assert file.read_text()==source

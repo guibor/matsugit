@@ -33,6 +33,27 @@ Story selection, then compare the same file's document and slides exports.
 Use synthetic GitLab job responses to test a partial build separately from
 deployment. Browser simulation does not verify a real provider or native app.
 
+* First-time editing audit (0.40.0)
+Use a new workspace and a disposable Markdown file in each host. These are
+scripted scenarios, not observations of people. Compare the source after
+each gesture, not just the preview. Record the first point of confusion
+before offering help in a native usability session.
+
+| Task | Failure to look for | Expected result |
+|------+---------------------+-----------------|
+| A writer renames a heading, clears it and starts a paragraph | Hidden hashes or ID deleted, paragraph joins title | Empty title remains editable, ID stays on heading |
+| A reviewer edits a link and a note in stacked columns | URL becomes editable by accident, wrong column changes | Bar names the target, Undo restores the exact original |
+| A presenter tries to improve a dense slide | Narrow panel obscures actions, smaller or hidden text wins | Current layout and measured alternatives are distinguishable, Apply is explicit |
+
+=formatted-editing-browser.py= exercises controls at 1440, 760, 390 and
+320 px, including changes of heading level, both takeaway forms and a table
+above a later heading.
+=preview-edit-browser.py= delays and repeats a preview readiness signal
+while the author types two edits without saving. =reading-tools-browser.py=
+checks layout comparison. =test_automatic_fit.py= measures the rendered
+content of unequal columns in equal-height boxes. Check keyboard access,
+understanding and discoverability separately with people in the native apps.
+
 * Ordinary edits (0.36.25)
 =ordinary-edits-browser.py= drives actual editor controls in standard and
 Cursor-style hosts, using a disposable document with a stable heading ID and

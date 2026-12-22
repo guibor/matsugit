@@ -35,8 +35,8 @@ export function editableHeading(state, line) {
   return mark.name==='HeaderMark' && /^ATXHeading/.test(mark.parent?.name) ? title : null;
 }
 
-export function formatProse(view, mark) {
-  const {state} = view, range = state.selection.main;
+export function proseFormatEdit(state, mark) {
+  const range = state.selection.main;
   if (state.readOnly || state.selection.ranges.length !== 1) return false;
   let {from,to} = range;
   const line = state.doc.lineAt(from);
@@ -50,7 +50,17 @@ export function formatProse(view, mark) {
       }
     }
   }
+  const tree=syntaxTree(state), wanted=mark==='**'?'StrongEmphasis':'Emphasis';
   if (from === to) {
+    // At a caret the style button acts on its containing phrase, not an
+    // arbitrary word cut out of the middle of that phrase.
+    for (let n=tree.resolveInner(from,-1);n;n=n.parent) {
+      if (/Code|HTML|Table|Link|Image|Autolink/.test(n.name)) return false;
+      if (n.name===wanted && n.firstChild.to<=from && n.lastChild.from>=from && n.to<=line.to && n.from>=line.from) {
+        return {changes:[{from:n.from,to:n.firstChild.to},{from:n.lastChild.from,to:n.to}],
+          selection:{anchor:from-(n.firstChild.to-n.from)}};
+      }
+    }
     const word = state.wordAt(from);
     if (word) {from=word.from; to=word.to;}
   }
@@ -60,7 +70,7 @@ export function formatProse(view, mark) {
     from += value.length-value.trimStart().length; to -= value.length-value.trimEnd().length;
     value = state.sliceDoc(from,to);
   }
-  const tree = syntaxTree(state), node = tree.resolveInner(from,1);
+  const node = tree.resolveInner(from,1);
   if (!value && line.text.trim() && !/^(Paragraph|ATXHeading[1-6]|SetextHeading[12]|Emphasis|StrongEmphasis)$/.test(node.name)) return false;
   for (let p=node;p;p=p.parent) {
     if (/Code|HTML|Table|Link|Image|Autolink/.test(p.name)) return false;
@@ -71,22 +81,25 @@ export function formatProse(view, mark) {
   }
   if (value && (!/^(Paragraph|ATXHeading[1-6]|SetextHeading[12]|Emphasis|StrongEmphasis)$/.test(node.name) ||
       tree.resolveInner(to,-1).from !== node.from || /[[\]*_{}<>\\|\x60]/.test(value))) return false;
-  const wanted = mark==='**'?'StrongEmphasis':'Emphasis';
   let innerFrom=from, innerTo=to;
   for (let p=node;p && /^(StrongEmphasis|Emphasis)$/.test(p.name);p=p.parent) {
     const first=p.firstChild,last=p.lastChild;
     if (p.name===wanted) {
       if (first.to!==innerFrom || last.from!==innerTo) return false;
       const shift=first.to-first.from;
-      view.dispatch({changes:[{from:first.from,to:first.to},{from:last.from,to:last.to}],
-        selection:{anchor:from-shift,head:to-shift},userEvent:'input.format',annotations:isolateHistory.of('full')});
-      return true;
+      return {changes:[{from:first.from,to:first.to},{from:last.from,to:last.to}],
+        selection:{anchor:from-shift,head:to-shift}};
     }
     if (first.to===innerFrom && last.from===innerTo) {innerFrom=p.from;innerTo=p.to;}
   }
   const label = value || (mark==='**'?'bold text':'italic text');
   const anchor = from + mark.length;
-  view.dispatch({changes:{from,to,insert:mark+label+mark},
-    selection:{anchor,head:anchor+label.length},userEvent:'input.format',annotations:isolateHistory.of('full')});
+  return {changes:{from,to,insert:mark+label+mark}, selection:{anchor,head:anchor+label.length}};
+}
+
+export function formatProse(view,mark) {
+  const edit=proseFormatEdit(view.state,mark);
+  if (!edit) return false;
+  view.dispatch({...edit,userEvent:'input.format',annotations:isolateHistory.of('full')});
   return true;
 }

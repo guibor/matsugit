@@ -30,7 +30,7 @@ class Marker extends GutterMarker {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = `ff-gutter-marker ff-role-${roleGroup(this.role)}`;
-    el.textContent = this.closing ? '-' : ({Section: 'S', Slide: 'T', Claim: 'C', Region: 'R', takeaway: '!', 'agent-comment': 'A'}[this.role] || '+');
+    el.textContent = this.closing ? '-' : ({Section:'H1', Slide:'H2', Claim:'H3', Region:'H4', takeaway:'!', 'agent-comment':'A'}[this.role] || '+');
     el.title = `${this.closing ? 'End ' : ''}${this.role}`;
     el.dataset.role = this.role; el.dataset.closing = String(!!this.closing);
     el.setAttribute('aria-label', roleDescription(this.role, this.closing).label);

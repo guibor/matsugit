@@ -1,5 +1,18 @@
 #+title: matsugit product requirements
 
+* Changed requirement: edit words without guessing what is hidden (2026-12-21)
+Name the current role and active style in Formatted. Keep stable IDs, heading
+levels, paired styles, links and layout boundaries separate from the words.
+Allow explicit heading and paragraph style changes in Formatted without
+rewriting the rest of the line. A late preview must catch up without Save.
+Joining across a heading or deleting a hidden block by accident must leave
+the draft intact and explain why. Keep the prefix on each line of a
+quoted takeaway. Markdown remains the source of truth.
+
+Compare slide layouts by their rendered line lengths, type and visible
+detail. Explain the recommendation without imposing a new layout or adding
+slide warnings to Document. Verify the first edits in both workspace hosts.
+
 * Changed requirement: readable slide tables (2026-12-20)
 Keep short labels and their numbers together when space allows. Use the
 actual theme type before reducing text size. Preserve the author's column
