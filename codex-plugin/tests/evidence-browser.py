@@ -6,6 +6,31 @@ import tempfile
 from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[2]
+
+
+def check_tools(page, slides):
+    tools=page.get_by_role('group',name='Explore this file')
+    tools.wait_for(state='visible')
+    assert tools.count()==1
+    assert tools.evaluate("""(el,slides)=>{
+        const rect=el.getBoundingClientRect();
+        if (slides ? rect.top<innerHeight*.8 : !el.closest('.matsugit-nav')) return false;
+        if (rect.left<0 || rect.right>innerWidth || rect.bottom>innerHeight) return false;
+        for (const target of document.querySelectorAll(
+            '.matsugit-nav a, .matsugit-pocket-outline summary, .matsugit-desktop-outline summary,'+
+            '.reveal .slide-number, .reveal .slide-menu-button, .reveal .footer a')) {
+            const r=target.getBoundingClientRect();
+            if (!r.width || !r.height) continue;
+            if (r.left<rect.right && r.right>rect.left && r.top<rect.bottom && r.bottom>rect.top) return false;
+        }
+        return [...el.querySelectorAll('button:not([hidden])')].every(button=>{
+            const b=button.getBoundingClientRect();
+            return button.title && button.getAttribute('aria-label') && button.querySelector('svg') &&
+                button.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+        });
+    }""",slides)
+
+
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     out = Path(os.getenv('MATSUGIT_EVIDENCE_RENDER',tmp))
     if out == Path(tmp):
@@ -23,6 +48,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             if slides:
                 page.wait_for_function('Reveal.isReady()')
                 page.evaluate("Reveal.configure({transition:'none',scrollActivationWidth:null});Reveal.toggleScrollView?.(false)")
+                page.wait_for_selector('.reveal > .footer .ff-reader-tools')
+            check_tools(page,slides)
+            page.keyboard.press('/')
+            page.get_by_role('dialog',name='Find').wait_for()
+            page.keyboard.press('Escape')
+            page.locator('dialog.ff-reader[open]').wait_for(state='hidden')
             link=page.locator('a.evidence').first
             link.hover()
             assert 'Seven minutes' in page.get_by_role('tooltip').inner_text()
@@ -40,6 +71,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             dlg.get_by_text('Go to source').click()
             if slides:
                 page.wait_for_function("Reveal.getCurrentSlide().id==='method'")
+                page.get_by_role('button',name='Inspect',exact=True).wait_for()
+                check_tools(page,slides)
                 assert page.locator('#method .ff-diff-row').count()==2, page.locator('#method').evaluate_all("els=>els.map(el=>el.outerHTML.slice(0,1400))")
             else:
                 assert not page.locator('.ff-condensed,.ff-diff-row').count()
@@ -57,10 +90,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert dlg.locator('tbody tr').first.locator('td').last.is_hidden()
             dlg.get_by_text('Close',exact=True).click()
             assert before==page.locator('#method table').first.inner_text()
-            page.locator('.ff-reader-tools button').first.click()
+            page.get_by_role('button',name='Back',exact=True).click()
             if slides:
                 page.wait_for_function("Reveal.getCurrentSlide().id==='results'")
-            page.locator('.ff-reader-tools button').last.click()
+            page.get_by_role('button',name='Find',exact=True).click()
             dlg.get_by_text('Glossary').click()
             assert 'matched trial' in dlg.inner_text()
             dlg.locator('input').fill('mix of samples')
@@ -88,6 +121,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert dlg.get_by_label('Comparison position').input_value()=='51'
                 assert dlg.locator('img').count()==2
                 dlg.get_by_text('Close',exact=True).click()
+            page.emulate_media(media='print')
+            assert page.locator('.ff-reader-tools').is_hidden()
             assert not errors,errors
             page.close()
     browser.close()

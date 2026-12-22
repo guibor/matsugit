@@ -119,6 +119,11 @@ Reading layouts use smaller screen-only headings. Only unadorned pipe tables
 with a matching three-dash delimiter receive content-sized columns. Renderers
 leave ambiguous and explicitly sized layouts alone; the Markdown is untouched.
 
+Reader actions share the document navigation row or the current Reveal
+footer. No fixed document toolbar competes with the outline or page links.
+Slides without a footer use the bottom center, clear of the navigation
+corners. These controls stay outside the measured slide and printed page.
+
 Reading navigation uses the renderer's heading IDs. The same YAML boolean,
 `document-toc: false`, hides both the desktop contents and its mobile disclosure.
 Closing the desktop outline moves its disclosure into the article and frees

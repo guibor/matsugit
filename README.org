@@ -86,7 +86,9 @@ says why and the preview is marked as the last version that worked.
 
 Select prose and choose =Explain= to attach a definition and optionally a
 supporting section. In either HTML view, open the supporting evidence in place
-or follow the link and use Back. Find searches the file and its glossary.
+or follow the link and use Back. Find (magnifying glass or =/=) searches
+the file and its glossary. Inspect (framed eye) opens tables and images.
+Both sit with the document links or in the slide footer.
 In Slides, =Check > Compare layouts= previews alternative treatments for the
 current heading. Read the reason for a recommendation, including text size
 and how many lines a column uses. Only Apply changes the draft. See

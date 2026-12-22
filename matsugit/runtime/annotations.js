@@ -365,6 +365,52 @@
       const row=make('p');row.append(command((i+1)+'. '+(title||el.tagName).slice(0,100),()=>open(el)));body.append(row);
     }
   }
+  // Lucide 0.468.0 (ISC): ArrowLeft, ScanEye and Search. Inline for offline HTML.
+  // Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as
+  // part of Feather (MIT). All other copyright (c) held by Lucide Contributors 2022.
+  // Permission to use, copy, modify, and/or distribute this software for any
+  // purpose with or without fee is hereby granted, provided that the above
+  // copyright notice and this permission notice appear in all copies.
+  // THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  // WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  // MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  // ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  // WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+  const icons={
+    Back:'<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+    Inspect:'<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>'+
+      '<path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>'+
+      '<circle cx="12" cy="12" r="1"/><path d="M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0"/>',
+    Find:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'
+  };
+  function readerButton(name, hint, run) {
+    const button=command('',e=>{e.stopPropagation();run();});
+    button.title=hint;
+    button.setAttribute('aria-label',name);
+    button.innerHTML='<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+icons[name]+'</svg>';
+    return button;
+  }
+  function dockReader() {
+    // Never float over the outline, title or the first row of a table.
+    const deck=document.querySelector('.reveal .slides');
+    const root=host();
+    let slot;
+    if (deck) {
+      // Quarto moves the footer on ready and can replace it between slides.
+      slot=document.querySelector('.reveal > .footer:not(.footer-default)') ||
+        document.querySelector('.reveal > .footer-default');
+    } else {
+      slot=document.querySelector('.matsugit-nav,.me-doc-meta');
+    }
+    if (!slot || !root.contains(slot) || !slot.getClientRects().length) slot=null;
+    tools.classList.toggle('ff-reader-bottom',!!deck && !slot);
+    const parent=slot || (deck ? root : root.querySelector('main,article') || root);
+    if (tools.parentElement===parent) return;
+    if (slot && !deck) slot.append(tools);
+    else parent.prepend(tools);
+  }
   function reader() {
     document.querySelectorAll('main section[id],article section[id]').forEach(initSection);
     function exhibit(){
@@ -381,17 +427,22 @@
     window.addEventListener('load',exhibit);
     document.addEventListener('ready',exhibit,true);
     window.matsugitProject = project;
-    tools=make('nav');tools.className='ff-reader-tools';tools.setAttribute('aria-label','Explore this file');
-    back=command('Back',goBack);back.hidden=true;
-    const inspectButton=command('Inspect',inspect);
-    inspectButton.title='Explore tables, zoom or compare images';
-    tools.append(back,inspectButton,command('Find',explore));host().append(tools);
-    const refresh=()=>{inspectButton.hidden=!exhibits().length;};
+    tools=make('div');tools.className='ff-reader-tools';tools.setAttribute('role','group');
+    tools.setAttribute('aria-label','Explore this file');
+    back=readerButton('Back','Back to previous location (Esc)',goBack);back.hidden=true;
+    const inspectButton=readerButton('Inspect','Inspect tables and images',inspect);
+    const find=readerButton('Find','Find in this file (/)',explore);
+    find.setAttribute('aria-keyshortcuts','/');
+    tools.append(back,inspectButton,find);
+    const refresh=()=>{
+      inspectButton.hidden=!exhibits().length;
+      dockReader();
+    };
     refresh();
     window.addEventListener('load',refresh);
-    document.addEventListener('ready',refresh,true);
-    document.addEventListener('slidechanged',refresh,true);
-    document.addEventListener('fullscreenchange',()=>host().append(tools));
+    document.addEventListener('ready',()=>requestAnimationFrame(refresh),true);
+    document.addEventListener('slidechanged',()=>requestAnimationFrame(refresh),true);
+    document.addEventListener('fullscreenchange',refresh);
     document.addEventListener('keydown',e=>{
       if (modal || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
       if (e.key==='/' || (e.key==='Escape' && !active && history.length)) {
