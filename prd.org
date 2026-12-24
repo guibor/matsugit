@@ -1,5 +1,10 @@
 #+title: matsugit product requirements
 
+* Changed requirement: applying a table edit (2026-12-24)
+Apply must update the draft even without a prior selection in Formatted.
+If the draft rejects the edit, keep the table available to retry or download.
+Accidental deletion, stale ranges and hidden layout boundaries stay protected.
+
 * Changed requirement: print completed slides (2026-12-24)
 PDF export must wait for the actual slide print layout. A loaded player
 without printed slides is not a successful export. Print the final fragment

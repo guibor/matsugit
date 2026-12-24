@@ -518,7 +518,11 @@ export function visualExtensions(actions) {
       if (c.to>c.from && sel.empty) {
         // CodeMirror deletes an atomic widget (or a folded section) in one
         // keystroke. Require a real selection to remove a whole block.
-        let hidden=tables.some(t=>t.from<c.to && t.to>c.from) ||
+        // Apply replaces exactly one validated table, even if the cursor
+        // was elsewhere when the author clicked a cell.
+        const replaceTable=tr.isUserEvent('input.table') && changes.length===1 && c.insert.length>0;
+        let hidden=tables.some(t=>t.from<c.to && t.to>c.from &&
+          !(replaceTable && t.from===c.from && t.to===c.to)) ||
           (exportEnd && exportEnd.from<c.to && exportEnd.to>c.from) ||
           (frontmatter && c.from<frontmatter-1 && sel.head>=frontmatter);
         foldedRanges(tr.startState).between(c.from,c.to,(a,b)=>{

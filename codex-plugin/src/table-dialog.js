@@ -182,10 +182,15 @@ export function tableDialog({editor, state, call, changed, notice, downloadFile,
       const converted=await call('matsugit_table',{operation:'serialize',source:captured.range.source,format:captured.format,html:tableHTML(rich)});
       if(id!==token)return;
       if(!editor.state.doc.eq(captured.doc)) throw Error('Document changed while the table was open. Download this table draft before closing; reopen the current table to reconcile.');
+      if(!enabled() || editor.state.readOnly) throw Error('The draft is not editable. Your table edits are still here.');
       const insert=converted.markdown.replace(/\n$/,'');
+      const changes=editor.state.changes({from:captured.range.from,to:captured.range.to,insert});
+      const expected=changes.apply(editor.state.doc);
       undock();
-      editor.dispatch({changes:{from:captured.range.from,to:captured.range.to,insert},
+      editor.dispatch({changes,
         selection:{anchor:captured.range.from},annotations:isolateHistory.of('full'),userEvent:'input.table'});
+      // A transaction filter can reject a change without throwing.
+      if(!editor.state.doc.eq(expected)) throw Error('The draft did not accept this table. Your edits are still here. Retry or download the table draft.');
       clean();
     } catch(error) {if(!dialog.open)dialog.showModal();message(error.message);lock(false);}
   };

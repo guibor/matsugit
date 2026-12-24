@@ -1,5 +1,11 @@
 # matsugit design
 
+## Table changes in Formatted
+
+An explicit table transaction can replace one whole table without selecting
+it first. Keep the other structural checks and verify the resulting draft
+against the expected replacement before releasing the pending table edit.
+
 ## Print layout readiness
 
 Reveal can report ready before it attaches the PDF pages. Pass the fragment

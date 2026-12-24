@@ -101,7 +101,7 @@ jobs:
           MATSUGIT_STANDARD_MCP: '1'
         run: |
           python3 codex-plugin/tests/cursor-editing-browser.py
-          for test in compact-workspace preview-edit slide-selection edit-latency block-actions selection-review audience-views content-review preview-speed draft-safety workflow-corpus; do
+          for test in compact-workspace preview-edit slide-selection edit-latency block-actions selection-review audience-views content-review preview-speed draft-safety table-breaks workflow-corpus; do
             python3 "codex-plugin/tests/$test-browser.py"
             MATSUGIT_TEST_HOST=cursor MATSUGIT_STANDARD_MCP=1 python3 "codex-plugin/tests/$test-browser.py"
           done
