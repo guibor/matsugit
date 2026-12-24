@@ -28,6 +28,17 @@ def exercise(page, frame):
         assert file.read_text()==source
 
     h['wait'](frame,'window.matsugitWorkspace?.editor?.state.doc.toString().includes("Another finding.")')
+    # A momentary switch to raw typography can move the grip between hover
+    # and pointerdown, even when the next transaction restores the class.
+    frame.evaluate("""() => {
+      const e=matsugitWorkspace.editor;
+      window.modeDrops=[];
+      const check=()=>{
+        if (!e.dom.classList.contains('ff-visual')) modeDrops.push(e.dom.className);
+      };
+      check();
+      new MutationObserver(check).observe(e.dom,{attributes:true,attributeFilter:['class']});
+    }""")
     select(numbers)
     frame.get_by_role('button',name='Show as key numbers').click(timeout=6000)
     dlg=frame.get_by_role('dialog',name='Key numbers')
@@ -36,6 +47,7 @@ def exercise(page, frame):
     dlg.get_by_text('Apply',exact=True).click()
     assert '#### In progress\n**57%**' in draft()
     undo()
+    assert frame.evaluate('window.modeDrops')==[], 'Formatted mode dropped on focus or blur'
     for drag in (False,True):
         select('Another finding.')
         if drag:
@@ -72,6 +84,7 @@ def exercise(page, frame):
     }""")
     assert '| City | Orders |\n| --- | --- |\n| Oslo | 42 |\n| Bern | 51 |' in draft(),draft()
     undo()
+    assert frame.evaluate('window.modeDrops')==[], 'Formatted mode dropped during drag or undo'
     print('Key numbers, column move, drag and spreadsheet paste: one undo each.')
 
 

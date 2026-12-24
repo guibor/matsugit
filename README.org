@@ -42,7 +42,7 @@ bottom is your deck: click a slide to go there, and a dot marks any slide that
 needs attention. Double-click something on a slide to jump to that spot in the
 text.
 
-Choose =Write=, =Story= or =Preview= independently of =Document= or =Slides=.
+Choose =Write=, =Story= or =Read= independently of =Document= or =Slides=.
 The side-by-side icon puts the editor next to the result. On a narrow screen
 =Preview settings= holds Theme, Live preview and Follow. Hover over a plain
 sentence or bullet and click the pencil to edit its Markdown line. Repeated
@@ -224,8 +224,9 @@ skill-only option with no server.
    to your previous view.
 8. *Share.* One button, then a link.
 
-*Write* edits the same draft in Markdown or Formatted. Click a simple
-heading, sentence or table cell in the preview to edit its text. Paste
+*Write* edits the same draft in Markdown or Formatted. In the preview,
+click a slide title or a simple table cell to edit it. For plain sentences
+and bullets, hover and use the pencil. Paste
 spreadsheet cells on a blank line in Formatted, or select a passage and
 choose *Ask AI* to compare suggestions before changing it. *Story* changes
 the order; *Read* hides the writing tools. Choose Document or Slides

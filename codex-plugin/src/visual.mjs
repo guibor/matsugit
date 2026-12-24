@@ -1,5 +1,5 @@
 import {EditorState, StateEffect, StateField, Prec, Transaction} from '@codemirror/state';
-import {Decoration, EditorView, ViewPlugin, WidgetType, keymap, showTooltip} from '@codemirror/view';
+import {Decoration, EditorView, WidgetType, keymap, showTooltip} from '@codemirror/view';
 import {formatProse, headingText, plainTyping} from './prose-edit.mjs';
 import {foldedRanges, syntaxTree, syntaxTreeAvailable} from '@codemirror/language';
 import {parser, GFM} from '@lezer/markdown';
@@ -559,9 +559,8 @@ export function visualExtensions(actions) {
     queueMicrotask(() => actions.onError?.('Layout boundary protected. Edit the words inside it, or switch to Markdown to change the structure.'));
     return [];
   }), EditorView.atomicRanges.of(view=>view.state.field(field).atomic),
-    ViewPlugin.fromClass(class {
-      constructor(view) { this.updateClass(view); }
-      update(update) { this.updateClass(update.view); }
-      updateClass(view) { view.dom.classList.toggle('ff-visual',view.state.field(field).enabled && !actions.isOrg()); }
-    })];
+    // CodeMirror rewrites its root class on focus changes. Register our
+    // typography with it so the selected text and toolbar stay in place.
+    EditorView.editorAttributes.compute([field],state=>
+      state.field(field).enabled && !actions.isOrg() ? {class:'ff-visual'} : {})];
 }

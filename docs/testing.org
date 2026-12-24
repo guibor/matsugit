@@ -1,6 +1,9 @@
 #+title: Renderer and workspace regression checks
 
 * First use and repeat use (0.44)
+Run =python3 -m matsugit setup-charts= before =slide-transfer-browser.py=.
+This test renders the chart recipe and compares the full export and lean
+preview pixel for pixel. A clean browser runtime alone cannot render it.
 Run the workflow corpus with =MATSUGIT_CORPUS_EXPORT=1= and Chromium,
 Playwright and =pdftotext= to inspect standalone HTML and PDF (both outputs),
 ZIP and editable PowerPoint, including normally invisible inputs. The export

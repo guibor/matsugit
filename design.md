@@ -1,5 +1,12 @@
 # matsugit design
 
+## Formatted focus
+
+CodeMirror owns the editor root attributes, including the focused class.
+The Formatted class is computed from the mode field in the same update.
+This keeps line metrics stable when the toolbar, an input or Undo takes focus.
+The column-move test observes class changes throughout the interaction.
+
 ## Table readiness
 
 Import and round-trip validation still precede editing. The mounted table

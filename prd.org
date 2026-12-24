@@ -1,5 +1,10 @@
 #+title: matsugit product requirements
 
+* Changed requirement: stable Formatted typography (2026-12-24)
+Focusing a paragraph, using its toolbar or undoing an edit must not switch
+the editor to Markdown typography, even for a frame. The paragraph grip
+must stay under the pointer between hover and press.
+
 * Changed requirement: a ready cell accepts the first key (2026-12-24)
 When a clicked cell becomes editable it must already hold keyboard focus.
 The first edit and immediate Apply must change that cell in the draft only.
