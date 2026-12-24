@@ -45,6 +45,25 @@ def exercise(page, frame):
             frame.get_by_role('button',name='Move paragraph right').click(timeout=6000)
         assert draft().count('Another finding.')==1 and draft().index('Another finding.')>draft().index('Keep this.'),draft()
         undo()
+    for cancel in ('escape','edit'):
+        select('Another finding.')
+        frame.locator('.paragraph-grip').hover(timeout=6000)
+        page.mouse.down()
+        dest=frame.locator('.cm-line').filter(has_text='Keep this.').bounding_box()
+        page.mouse.move(dest['x']+20,dest['y']+dest['height']/2,steps=4)
+        frame.locator('.ff-drop-target').wait_for(timeout=3000)
+        if cancel=='escape':
+            page.keyboard.press('Escape')
+        else:
+            frame.evaluate("""() => {
+              const e=matsugitWorkspace.editor;
+              e.dispatch({changes:{from:e.state.doc.length,insert:'Later.'},userEvent:'input.type'});
+            }""")
+        page.mouse.up()
+        assert not frame.locator('.ff-drop-target').count()
+        assert draft()==source+('Later.' if cancel=='edit' else ''), draft()
+        if cancel=='edit':
+            undo()
     select('')
     frame.evaluate(r"""() => {
       const event=new ClipboardEvent('paste',{clipboardData:new DataTransfer(),bubbles:true,cancelable:true});

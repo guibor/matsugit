@@ -328,10 +328,63 @@ export function visualExtensions(actions) {
     },
     provide:f=>EditorView.decorations.from(f,v=>v.decorations),
   });
-  let dragging=null, dropLine=null;
-  function clearDrop() {
-    dropLine?.classList.remove('ff-drop-target');
-    dropLine=null;
+  function startMove(event,view,move) {
+    if (event.button!==0 || !event.isPrimary) return;
+    const usable=()=>view.dom.isConnected && !view.state.readOnly && actions.enabled() &&
+      view.state.field(field,false)?.enabled && view.state.doc===move.doc;
+    if (!usable()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // The selection tooltip can be rebuilt between press and release. Capture
+    // on the editor, not on the short-lived grip or a native HTML drag.
+    const {pointerId}=event, {dom,scrollDOM,contentDOM}=view;
+    const doc=dom.ownerDocument, controller=new AbortController();
+    const options={signal:controller.signal,capture:true};
+    let dropLine, frame;
+    function finish() {
+      controller.abort();
+      cancelAnimationFrame(frame);
+      dropLine?.classList.remove('ff-drop-target');
+      if (dom.hasPointerCapture(pointerId)) dom.releasePointerCapture(pointerId);
+    }
+    function target(e) {
+      const line=doc.elementFromPoint(e.clientX,e.clientY)?.closest('.cm-line');
+      if (!line || !contentDOM.contains(line)) return {};
+      const at=view.posAtDOM(line);
+      const index=move.parts.findIndex(p=>at>=p.from && at<p.end);
+      return index>=0 && index!==move.index ? {line,index} : {};
+    }
+    function hover(e) {
+      if (e.pointerId!==pointerId) return;
+      if (!usable()) return finish();
+      cancelAnimationFrame(frame);
+      const {line}=target(e);
+      if (line!==dropLine) {
+        dropLine?.classList.remove('ff-drop-target');
+        dropLine=line;
+        dropLine?.classList.add('ff-drop-target');
+      }
+      const box=scrollDOM.getBoundingClientRect();
+      if (e.clientX<box.left || e.clientX>box.right || e.clientY<box.top || e.clientY>box.bottom) return;
+      const step=e.clientY<box.top+24 ? -10 : e.clientY>box.bottom-24 ? 10 : 0;
+      const top=scrollDOM.scrollTop;
+      if (step) scrollDOM.scrollTop+=step;
+      if (top!==scrollDOM.scrollTop) frame=requestAnimationFrame(()=>hover(e));
+    }
+    function cancel(e) { if (e.pointerId===pointerId) finish(); }
+    dom.setPointerCapture(pointerId);
+    dom.addEventListener('pointermove',hover,options);
+    dom.addEventListener('pointercancel',cancel,options);
+    dom.addEventListener('lostpointercapture',cancel,options);
+    doc.defaultView.addEventListener('blur',finish,options);
+    doc.addEventListener('keydown',e=>{
+      if (e.key==='Escape') { e.preventDefault();e.stopPropagation();finish(); }
+    },options);
+    dom.addEventListener('pointerup',e=>{
+      if (e.pointerId!==pointerId) return;
+      finish();
+      if (usable()) applyBlock(view,moveToColumn(move,target(e).index));
+    },options);
   }
   const blocks=EditorView.domEventHandlers({
     paste(event,view) {
@@ -340,29 +393,6 @@ export function visualExtensions(actions) {
       if (!edit) return false;
       event.preventDefault();
       return applyBlock(view,edit);
-    },
-    dragover(event,view) {
-      if (!dragging) return false;
-      event.preventDefault();clearDrop();
-      const at=view.posAtCoords({x:event.clientX,y:event.clientY});
-      const index=dragging.parts.findIndex(p=>at!=null && at>=p.from && at<p.end);
-      if (index>=0 && index!==dragging.index && view.state.doc===dragging.doc) {
-        dropLine=event.target.closest?.('.cm-line');
-        dropLine?.classList.add('ff-drop-target');
-        event.dataTransfer.dropEffect='move';
-      } else event.dataTransfer.dropEffect='none';
-      return true;
-    },
-    dragleave(){ clearDrop();return false; },
-    drop(event,view) {
-      if (!dragging) return false;
-      event.preventDefault();
-      const move=dragging;dragging=null;clearDrop();
-      const at=view.posAtCoords({x:event.clientX,y:event.clientY});
-      const index=move.parts.findIndex(p=>at!=null && at>=p.from && at<p.end);
-      if (actions.enabled() && view.state.doc===move.doc)
-        applyBlock(view,moveToColumn(move,index));
-      return true;
     }
   });
   const selectionTools = showTooltip.computeN([field, 'selection'], state => {
@@ -385,14 +415,9 @@ export function visualExtensions(actions) {
       dom.setAttribute('role','toolbar'); dom.setAttribute('aria-label','Selected text');
       if (move) {
         const grip=document.createElement('span');
-        grip.className='paragraph-grip';grip.draggable=true;grip.title='Drag paragraph to another column';
+        grip.className='paragraph-grip';grip.title='Drag paragraph to another column';
         grip.append(createElement(GripVertical));
-        grip.ondragstart=event=>{
-          if (!actions.enabled() || view.state.doc!==move.doc) return event.preventDefault();
-          dragging=move; event.dataTransfer.effectAllowed='move';
-          event.dataTransfer.setData('application/x-matsugit-paragraph','move');
-        };
-        grip.ondragend=()=>{dragging=null;clearDrop();};
+        grip.onpointerdown=event=>startMove(event,view,move);
         dom.append(grip);
       }
       const tools=phrase ? [['Bold', Bold, '**'], ['Italic', Italic, '*'],

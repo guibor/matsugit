@@ -3,7 +3,9 @@
 * First use and repeat use (0.44)
 Run the workflow corpus with =MATSUGIT_CORPUS_EXPORT=1= and Chromium,
 Playwright and =pdftotext= to inspect standalone HTML and PDF (both outputs),
-ZIP and editable PowerPoint, including normally invisible inputs. The 100
+ZIP and editable PowerPoint, including normally invisible inputs. The export
+test reverses all ten layouts in a single briefing. Check the text order,
+exclusions, PowerPoint text elements and original CRLF bytes. The 100
 generated cases check document and slide structure, not visual quality.
 Run =codex-plugin/tests/workflow-corpus-browser.py= with both host profiles.
 It opens the pipe-table and merged-header samples by default. Set

@@ -458,7 +458,7 @@ nav{padding:7px 14px;gap:10px;background:var(--muted-bg)}
 #check-status[data-kind=tip]{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,var(--border))}
 .render-actions{color:var(--muted)}#theme{border-radius:6px;padding:4px 6px}
 .source-tools{padding:6px 10px;gap:8px;background:var(--bg)}
-.source-tools label:has(#slide-spacing){display:inline-flex;gap:6px;align-items:center;color:var(--muted);font-size:12px}
+.source-tools label:where(:has(#slide-spacing)){display:inline-flex;gap:6px;align-items:center;color:var(--muted);font-size:12px}
 #slide-spacing{height:28px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--fg);padding:2px 5px;font:inherit;cursor:pointer}
 #slide-spacing:enabled:hover{border-color:var(--muted)}
 #slide-spacing:disabled{cursor:default;opacity:.65}
@@ -684,7 +684,7 @@ footer{justify-content:flex-end}
 .selection-tools{display:flex;gap:2px;padding:3px}
 .selection-tools button{display:grid;place-items:center;width:30px;height:28px;padding:3px}
 .selection-tools svg{width:16px;height:16px}
-.selection-tools .paragraph-grip{display:grid;place-items:center;width:22px;cursor:grab;color:var(--muted)}
+.selection-tools .paragraph-grip{display:grid;place-items:center;width:22px;cursor:grab;color:var(--muted);touch-action:none;user-select:none}
 .selection-tools .paragraph-grip svg{pointer-events:none}
 .ff-visual .cm-line.ff-drop-target{outline:2px solid var(--focus);outline-offset:-1px}
 .selection-tools{max-width:calc(100vw - 16px);flex-wrap:wrap}
@@ -740,7 +740,8 @@ footer{justify-content:flex-end}
 .cm-focused.ff-visual .cm-line.ff-active-column:not(.cm-activeLine){box-shadow:inset 2px 0 color-mix(in srgb,var(--focus) 35%,transparent);background-color:color-mix(in srgb,var(--focus) 3%,var(--bg))}
 .ff-visual .cm-line[data-column-label]::before{content:attr(data-column-label);float:right;margin-inline:8px;color:var(--muted);font:500 11px/1.6 system-ui,sans-serif;pointer-events:none;user-select:none}
 #merge-dialog .merge-choices{flex-wrap:wrap}
-#app[data-mode=read] :is(#insert,#undo,#redo){display:none}
+#app[data-mode=read] #insert,
+#app[data-mode=read]:not(:has(#undo:enabled,#redo:enabled)) :is(#undo,#redo){display:none}
 #audience-summary {font-size:13px;overflow-wrap:anywhere;margin-block:6px}
 #audience-summary summary {cursor:pointer;color:var(--accent)}
 #audience-review {max-height:8rem;overflow:auto;margin-block:5px;padding-left:2em}

@@ -81,6 +81,14 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(data['ready'], all(c['status'] == 'ready' for c in data['checks'] if c['required']))
         self.assertEqual(json.loads(json.dumps(data)), data)
 
+    @unittest.skipUnless(sys.version_info >= (3, 11), 'tomllib needs Python 3.11')
+    def test_check_setup_reports_the_packaged_renderer_version(self):
+        import tomllib
+        manifest = Path(__file__).resolve().parents[1] / 'pyproject.toml'
+        with manifest.open('rb') as stream:
+            packaged = tomllib.load(stream)['project']['version']
+        self.assertEqual(doctor.diagnose()['version'], packaged)
+
     def test_core_ready_with_every_optional_requirement_missing(self):
         data = doctor.diagnose()
         self.assert_schema(data)

@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 from matsugit import core, exports, preview, source
@@ -84,13 +85,42 @@ class WorkflowCorpus(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get('MATSUGIT_CORPUS_EXPORT'), 'Opt-in actual Quarto and browser exports')
     def test_view_in_every_export_artifact(self):
+        # Exercise all ten layouts in one real export per format. Reverse the
+        # selected sections so falling back to the source order is observable.
+        titles = [f'Area{i}' for i in reversed(range(len(SHAPES)))]
+        ids = [title.lower() + ('/compact' if title == 'Area3' else '') for title in titles]
+        sections = [f'## Area{i} {{#area{i}}}\n\n### The review of {shape}\n\n{sample}'
+                    for i, (shape, sample) in enumerate(SHAPES.items())]
+        sections[0] += '\n\n::: agent-comment\nAnnotationOnly\n:::'
+        sections[3] += '\n\n::: notes\nNotesOnly\n:::'
+        sections[4] += '\n\n::: source\nCitationOnly\n:::'
+        sections.insert(5,'## Internal {#internal}\n\nInternalOnly\n\n![Private](absent-file.png)')
+        sections.append('## Evidence {#detail}\n\n### PublicClaim\n\nDetailOnly\n\n::: takeaway\nPublicAction\n:::')
+        sections.append('<!-- matsugit:export-end -->\n\n## Draft\n\nScratchOnly')
+        body = ('---\ntitle: Report\nslide-layout: structured\ninclude-notes: true\npublish-sources: true\n'
+                'document-collapsible: true\nmatsugit-views:\n  external: [detail/brief, ' +
+                ', '.join(ids) + ']\n---\n\n' + '\n\n'.join(sections) + '\n')
+        excluded = (b'InternalOnly', b'DetailOnly', b'ScratchOnly', b'NotesOnly', b'absent-file.png',
+                    b'AnnotationOnly', b'CitationOnly')
+
+        def verify(content):
+            compact = b''.join(content.split())
+            for token in excluded:
+                self.assertNotIn(token, compact, str(token))
+            offset = 0
+            for label in ['PublicClaim', 'PublicAction', *titles]:
+                at = compact.find(label.encode(), offset)
+                self.assertGreaterEqual(at, 0, label + ' missing or out of order')
+                offset = at + len(label)
+            for token in (b'shipment', b'milestones', b'deliveries', b'Rework', b'Regional', b'January'):
+                self.assertIn(token, compact, str(token))
+
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'MATSUGIT_CONFIG':tmp+'/empty.json'}):
             root = Path(tmp)
             md = root/'original.md'
-            body = example('matrix',4).replace('InternalOnly','InternalOnly\n\n![Private](absent-file.png)')
-            md.write_text(body)
+            original = body.replace('\n','\r\n').encode()
+            md.write_bytes(original)
             settings = core.config(md, {'theme':'default','audience':'external'})
-            excluded = (b'InternalOnly', b'DetailOnly', b'ScratchOnly', b'NotesOnly', b'absent-file.png')
             for view in ('document', 'slides'):
                 for kind in ('html', 'pdf'):
                     with self.subTest(view=view, kind=kind):
@@ -101,25 +131,25 @@ class WorkflowCorpus(unittest.TestCase):
                             if not shutil.which('pdftotext'):
                                 self.skipTest('Install pdftotext to inspect printed contents')
                             content = subprocess.check_output(['pdftotext', str(output), '-'], timeout=30)
-                            content = b''.join(content.split())
                         else:
                             content = output.read_bytes()
-                        self.assertIn(b'milestones', content)
-                        for token in excluded:
-                            self.assertNotIn(token, content)
-                        self.assertEqual(md.read_text(), body)
+                        verify(content)
+                        self.assertEqual(md.read_bytes(), original)
             for kind in ('zip','pptx'):
                 output = root/('external.'+kind)
                 exports.export_file(settings,kind,output)
                 with ZipFile(output) as files:
                     if kind == 'zip':
                         for name in ('index.html','slides.html','source.md','slides.qmd','render.qmd'):
-                            self.assertIn(b'milestones', files.read(name),name)
+                            verify(files.read(name))
                     else:
-                        self.assertTrue(any(b'milestones' in files.read(n) for n in files.namelist()
-                                            if n.startswith('ppt/slides/slide')))
+                        slides_xml = [n for n in files.namelist() if n.startswith('ppt/slides/slide') and n.endswith('.xml')]
+                        slides_xml.sort(key=lambda name: int(Path(name).stem[5:]))
+                        text = ''.join(n.text or '' for name in slides_xml for n in ElementTree.fromstring(files.read(name)).iter()
+                                       if n.tag.endswith('}t'))
+                        verify(text.encode())
                     for name in files.namelist():
                         content=files.read(name)
                         for token in excluded:
                             self.assertNotIn(token,content, name+' contains '+str(token))
-                self.assertEqual(body,md.read_text())
+                self.assertEqual(original,md.read_bytes())

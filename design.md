@@ -1,5 +1,25 @@
 # matsugit design
 
+## Table readiness
+
+Import and round-trip validation still precede editing. The mounted table
+view focuses the selected cell synchronously when unlocking. A browser
+regression samples focus at that boundary, before the next paint.
+
+Paragraph drags use pointer capture on the editor, so a tooltip redraw
+cannot swallow the drop. Only a sibling column in the original document
+revision is eligible. Both the grip and arrows use the same transaction.
+The spacing label uses a low-specificity style so the existing hidden
+state takes priority when switching to Document.
+Read hides insertion controls but retains the Undo/Redo pair while either
+action is available, including edits made directly in the preview.
+
+The 0.44.2 workspace embeds the 0.24.0 Python renderer. Check setup reports
+both versions. Test the renderer against its package metadata independently
+of the host manifests, so an older CLI is identifiable.
+The export regression combines all ten synthetic layouts in one document,
+then tests the chosen order in both reading formats and editable artifacts.
+
 ## Reader focus
 
 The active dialog and the original focus target are tracked separately.

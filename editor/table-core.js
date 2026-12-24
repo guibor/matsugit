@@ -41,7 +41,10 @@ export function focusCell(editor, row = 0, column = 0) {
     });
   });
   if (found !== undefined) editor.commands.setTextSelection(found);
-  editor.commands.focus();
+  // This editor is already mounted. Tiptap's focus command waits a frame,
+  // leaving the Close button focused after the cell reports it is editable.
+  editor.view.focus();
+  editor.commands.scrollIntoView();
 }
 
 export function tableContext(editor, TableMap) {

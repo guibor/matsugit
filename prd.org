@@ -1,5 +1,16 @@
 #+title: matsugit product requirements
 
+* Changed requirement: a ready cell accepts the first key (2026-12-24)
+When a clicked cell becomes editable it must already hold keyboard focus.
+The first edit and immediate Apply must change that cell in the draft only.
+Column moves in Formatted work even on hosts that skip native drag events.
+Escape, lost capture, and concurrent edits cancel the move without a write.
+Slide spacing is available only in Slides, including at narrow widths.
+In Read, keep Undo and Redo available whenever the draft has edit history.
+Check setup must identify the installed renderer separately from the host,
+including the renderer release with named exports and live file checks.
+The named export gate checks mixed layouts and section order across formats.
+
 * Changed requirement: repeated reader shortcuts (2026-12-24)
 Find must reopen immediately after Escape, even while the browser is
 finishing the previous close. A slash in an active input is ordinary text.

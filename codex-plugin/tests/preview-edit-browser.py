@@ -104,6 +104,9 @@ def exercise(page, frame):
         frame.locator('#undo').click()
         assert content() == source
         preview.get_by_text(first,exact=True).first.wait_for(timeout=120000)
+        # Editing a rendered title or cell must be reversible in Read too.
+        frame.locator('button[data-layout="render"]').click()
+        assert not frame.locator('#insert').is_visible()
         for target, label, old, new, by_click in [
             (preview.get_by_text('Duplicate.',exact=True).nth(1),'Duplicate.','Duplicate.\n\n|','Second.\n\n|',False),
             (preview.locator('td').filter(has_text='Sam').first,'Sam','**Sam**','**Alex**',True),
@@ -124,8 +127,11 @@ def exercise(page, frame):
             assert content()==source.replace(old,new), content()
             assert file.read_text()==source
             h['wait'](frame,current)
+            assert frame.evaluate('matsugitWorkspace.state.layout')=='render'
             frame.locator('#undo').click()
             assert content()==source
+            assert frame.locator('#redo').is_visible() and frame.locator('#redo').is_enabled()
+        frame.locator('button[data-layout="split"]').click()
         print(fmt, 'preview edited and undone in one draft without a save.',flush=True)
 
     open_edit(first)

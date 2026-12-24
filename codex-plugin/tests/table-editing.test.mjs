@@ -15,12 +15,15 @@ function fixture() {
   const row=(a,b,header=false)=>schema.nodes.tableRow.create(null,[cell(a,header),cell(b,header)]);
   const doc=schema.nodes.doc.create(null,schema.nodes.table.create(null,[row('A','B',true),row('Left','Right'),row('Other','Value')]));
   const editor={state:EditorState.create({schema,doc,selection:TextSelection.create(doc,4)}),commands:{focus(){}}};
-  editor.view={dispatch:tr=>{editor.state=editor.state.apply(tr);}};
+  editor.view={dispatch:tr=>{editor.state=editor.state.apply(tr);},
+    focus(){ editor.focusedCell=editor.state.selection.$from.parent.textContent; }};
+  editor.commands.scrollIntoView=()=>{};
   editor.commands.setTextSelection=pos=>editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc,pos)));
   return editor;
 }
 test('click coordinates focus the same cell; row/column selection uses table spans',()=>{
   const editor=fixture();focusCell(editor,1,1);
+  assert.equal(editor.focusedCell,'Right');
   assert.equal(editor.state.selection.$from.parent.textContent,'Right');
   assert.deepEqual(tableContext(editor,TableMap).rect,{left:1,right:2,top:1,bottom:2});
   selectTableAxis(editor,'row',TableMap,CellSelection);

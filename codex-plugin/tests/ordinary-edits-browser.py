@@ -46,8 +46,21 @@ def exercise(page, frame):
     frame.locator('[data-editor="visual"]').click()
     cells = frame.locator('.ff-table-scroll td')
     assert cells.all_text_contents() == ['', 'Reach', '10']
+    # Sample focus when editing becomes available, before a later paint can
+    # hide a lost first keystroke. Do not wait for focus in this assertion.
+    frame.evaluate("""() => {
+        const apply=document.getElementById('table-apply');
+        const observer=new MutationObserver(()=>{
+            const table=matsugitWorkspace.tables.rich;
+            if (apply.disabled || !table?.isEditable) return;
+            window.firstCellFocus=table.view.hasFocus();
+            observer.disconnect();
+        });
+        observer.observe(apply,{attributeFilter:['disabled']});
+    }""")
     cells.nth(1).click()
     wait(frame, 'matsugitWorkspace.tables.rich?.isEditable && !document.getElementById("table-apply").disabled')
+    assert frame.evaluate('window.firstCellFocus'), 'Table reported ready before it had keyboard focus'
     assert frame.evaluate('matsugitWorkspace.tables.rich.state.selection.$from.parent.textContent') == 'Reach'
     page.keyboard.insert_text('Weekly ')
     page.keyboard.press(modifier+'+Enter')

@@ -95,6 +95,9 @@ with tempfile.TemporaryDirectory(prefix='matsugit-layout-edit-') as tmp:
             assert '.tight' not in frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')
             for width in (1440,390):
                 page.set_viewport_size({'width':width,'height':900}); time.sleep(.3)
+                frame.locator('button[data-format="document"]').click()
+                assert not frame.locator('#slide-spacing').is_visible()
+                frame.locator('button[data-format="slides"]').click()
                 assert frame.locator('#slide-spacing').is_visible()
                 frame.locator('body').screenshot(path=f'/tmp/matsugit-layout-editor-{width}.png')
             assert not errors,errors
