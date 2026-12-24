@@ -100,6 +100,27 @@ class WorkflowCorpus(unittest.TestCase):
         body = ('---\ntitle: Report\nslide-layout: structured\ninclude-notes: true\npublish-sources: true\n'
                 'document-collapsible: true\nmatsugit-views:\n  external: [detail/brief, ' +
                 ', '.join(ids) + ']\n---\n\n' + '\n\n'.join(sections) + '\n')
+        self.check_exports(body.replace('\n','\r\n').encode(), ['PublicClaim', 'PublicAction', *titles],
+                           ['shipment', 'milestones', 'deliveries', 'Rework', 'Regional', 'January'])
+
+    @unittest.skipUnless(os.environ.get('MATSUGIT_CORPUS_EXPORT_CASES'), 'Opt-in individual exports')
+    def test_individual_exports(self):
+        markers = {'prose': 'First paragraph', 'table': 'shipment', 'matrix': 'milestones',
+                   'columns': 'deliveries', 'metrics': 'Rework', 'steps': 'Collect inputs',
+                   'decision': 'Approve', 'bilingual': 'Regional', 'quote': 'promise dates',
+                   'timeline': 'January'}
+        self.assertEqual(markers.keys(), SHAPES.keys())
+        requested = os.environ['MATSUGIT_CORPUS_EXPORT_CASES']
+        count = 10 * len(SHAPES)
+        cases = range(count) if requested == 'all' else [int(n) for n in requested.split(',')]
+        for case in cases:
+            self.assertIn(case, range(count))
+            shape, variant = list(SHAPES)[case // 10], case % 10
+            with self.subTest(case=case, shape=shape, variant=variant):
+                self.check_exports(example(shape,variant).encode(),
+                                   ['Confirm before shipping', 'Review the results', markers[shape]])
+
+    def check_exports(self, original, ordered, required=()):
         excluded = (b'InternalOnly', b'DetailOnly', b'ScratchOnly', b'NotesOnly', b'absent-file.png',
                     b'AnnotationOnly', b'CitationOnly')
 
@@ -108,17 +129,17 @@ class WorkflowCorpus(unittest.TestCase):
             for token in excluded:
                 self.assertNotIn(token, compact, str(token))
             offset = 0
-            for label in ['PublicClaim', 'PublicAction', *titles]:
-                at = compact.find(label.encode(), offset)
+            for label in ordered:
+                marker = ''.join(label.split()).encode()
+                at = compact.find(marker, offset)
                 self.assertGreaterEqual(at, 0, label + ' missing or out of order')
-                offset = at + len(label)
-            for token in (b'shipment', b'milestones', b'deliveries', b'Rework', b'Regional', b'January'):
-                self.assertIn(token, compact, str(token))
+                offset = at + len(marker)
+            for token in required:
+                self.assertIn(token.encode(), compact, token)
 
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'MATSUGIT_CONFIG':tmp+'/empty.json'}):
             root = Path(tmp)
             md = root/'original.md'
-            original = body.replace('\n','\r\n').encode()
             md.write_bytes(original)
             settings = core.config(md, {'theme':'default','audience':'external'})
             for view in ('document', 'slides'):

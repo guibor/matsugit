@@ -54,6 +54,36 @@ class TitleExports(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get('MATSUGIT_TITLE_PDF') and shutil.which('pdftotext'),
                          'Opt-in browser PDF check')
+    def test_pdf_waits_for_reveal_to_mount_print_pages(self):
+        # Reveal can be ready and already set print-pdf while the slides
+        # are still detached. Keep that interval long enough to reproduce a blank print.
+        (self.root / 'slides.html').write_text("""<!doctype html>
+          <html class="print-pdf"><body class="loading-scroll-mode">
+          <div class="reveal"><div class="slides"></div></div>
+          <script>
+          window.Reveal = {isReady: () => true, configure: () => {}};
+          const slides = document.querySelector('.slides');
+          const page = document.createElement('div');
+          page.className = 'pdf-page';
+          const section = document.createElement('section');
+          page.append(section);
+          window.matsugitFit = {fitAll() {
+            if (section.isConnected && !document.body.classList.contains('loading-scroll-mode')) {
+              section.textContent = 'The final slide is here';
+            }
+          }};
+          addEventListener('load', () => setTimeout(() => {
+            slides.append(page);
+            requestAnimationFrame(() => document.body.classList.remove('loading-scroll-mode'));
+          }, 400));
+          </script></body></html>""")
+        pdf = self.root / 'delayed.pdf'
+        browser_artifacts(self.root, pdf)
+        text = subprocess.check_output(['pdftotext', str(pdf), '-'], text=True)
+        self.assertIn('The final slide is here', text)
+
+    @unittest.skipUnless(os.environ.get('MATSUGIT_TITLE_PDF') and shutil.which('pdftotext'),
+                         'Opt-in browser PDF check')
     def test_pdf_has_one_authored_cover(self):
         output = self.root / 'html'
         render(self.settings, output)

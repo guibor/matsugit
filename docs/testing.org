@@ -10,6 +10,16 @@ ZIP and editable PowerPoint, including normally invisible inputs. The export
 test reverses all ten layouts in a single briefing. Check the text order,
 exclusions, PowerPoint text elements and original CRLF bytes. The 100
 generated cases check document and slide structure, not visual quality.
+For a full release rehearsal, set =MATSUGIT_CORPUS_EXPORT_CASES= to
+=all= or a comma-separated list of the same case numbers as the browser
+suite. For example:
+#+begin_src sh
+MATSUGIT_CORPUS_EXPORT_CASES=11,22 python3 -m unittest discover -s tests -p test_workflow_corpus.py -v
+#+end_src
+This runs
+six separate exports per example and inspects their actual contents, not
+just the render tree. It requires Quarto, Chromium, Playwright and pdftotext.
+It is intentionally separate from the one mixed-deck check in CI.
 Run =codex-plugin/tests/workflow-corpus-browser.py= with both host profiles.
 It opens the pipe-table and merged-header samples by default. Set
 =MATSUGIT_CORPUS_CASES= to a comma-separated list of case numbers (0-99)

@@ -54,7 +54,7 @@ def browser_artifacts(directory, pdf=None, *, view='slides'):
         if result.returncode:
             raise Error(result.stderr.strip() or 'Browser export failed')
         return json.loads(result.stdout)
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get('MATSUGIT_CHROME'))
         page = browser.new_page(viewport={'width': 1280, 'height': 720}, device_scale_factor=2)
@@ -62,7 +62,20 @@ def browser_artifacts(directory, pdf=None, *, view='slides'):
         page.route('**/*', lambda route: route.abort() if urlsplit(route.request.url).scheme in ('http', 'https') else route.continue_())
         slide_pdf = pdf and view == 'slides'
         path = directory / ('slides.html' if slide_pdf else 'index.html')
-        page.goto(path.as_uri() + ('?print-pdf' if slide_pdf else ''), wait_until='load')
+        query = '?print-pdf&pdfSeparateFragments=false' if slide_pdf else ''
+        page.goto(path.as_uri() + query, wait_until='load')
+        if slide_pdf:
+            # Reveal sets isReady and print-pdf before it detaches the slides
+            # and builds print pages over several animation frames.
+            try:
+                page.wait_for_function("""() => window.Reveal?.isReady() &&
+                    document.documentElement.classList.contains('print-pdf') &&
+                    !document.body.classList.contains('loading-scroll-mode') &&
+                    document.querySelector('.reveal .slides .pdf-page > section') !== null""",
+                                       timeout=30000)
+            except PlaywrightTimeoutError as exc:
+                raise Error('Slide print layout did not finish. No PDF was written. '
+                            'Check the slide preview and retry.') from exc
         page.evaluate('document.fonts.ready')
         diagrams = page.locator('svg.mermaid-js')
         if page.locator('.mermaid').count():
@@ -70,9 +83,10 @@ def browser_artifacts(directory, pdf=None, *, view='slides'):
         names = []
         if pdf:
             if slide_pdf:
-                page.wait_for_function('window.Reveal?.isReady() && document.documentElement.classList.contains("print-pdf")')
-                page.evaluate('Reveal.configure({pdfSeparateFragments:false})')
-                page.evaluate('window.matsugitFit?.fitAll()')
+                page.evaluate("""async () => {
+                    window.matsugitFit?.fitAll();
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                }""")
             page.pdf(path=str(pdf), print_background=True, prefer_css_page_size=True,
                      **({} if slide_pdf else {'format':'A4', 'margin':{side:'18mm' for side in ('top','bottom','left','right')}}))
         else:

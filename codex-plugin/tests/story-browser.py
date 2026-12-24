@@ -348,6 +348,7 @@ with tempfile.TemporaryDirectory(prefix='matsugit-story-') as tmp:
                     dense += f'## {title}\n### {claim}\n\nEvidence stays attached.\n\n'
             frame.evaluate('(text)=>matsugitWorkspace.load({name:"map.md",text,writable:false},{acceptRevision:matsugitWorkspace.state.revision})',dense)
             wait(frame,'!matsugitWorkspace.state.loading')
+            frame.get_by_role('button',name='Story',exact=True).click()
             frame.locator('button[data-story-mode="overview"]').click()
             assert frame.locator('.story-slide').count() == 24
             visible = frame.locator('.story-slide').evaluate_all('(rows)=>{const box=document.getElementById("story-list").getBoundingClientRect();return rows.filter(r=>{const b=r.getBoundingClientRect();return b.top>=box.top && b.bottom<=box.bottom}).length}')

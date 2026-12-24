@@ -1,5 +1,10 @@
 #+title: matsugit product requirements
 
+* Changed requirement: print completed slides (2026-12-24)
+PDF export must wait for the actual slide print layout. A loaded player
+without printed slides is not a successful export. Print the final fragment
+state once per slide, not a page per step. On timeout preserve prior files.
+
 * Changed requirement: stable Formatted typography (2026-12-24)
 Focusing a paragraph, using its toolbar or undoing an edit must not switch
 the editor to Markdown typography, even for a frame. The paragraph grip

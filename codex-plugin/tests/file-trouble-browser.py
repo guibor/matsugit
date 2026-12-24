@@ -136,10 +136,18 @@ def moved(source, open_page):
     assert elsewhere.read_text() == moved_text, 'the moved file was changed'
     assert not source.exists()
     assert 'after the move' in frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')
-    # Something new appears at the old place: "Save it there again" must not replace it.
-    source.write_text('Somebody else put a file here.\n')
+    # Make the replacement arrive after the author clicks. If it arrives
+    # earlier, the file watcher can already have switched to review.
+    def replacement(route):
+        params = route.request.post_data_json.get('params', {})
+        if params.get('name') == 'matsugit_save' and params['arguments'].get('recreate'):
+            with source.open('x') as new:
+                new.write('Somebody else put a file here.\n')
+        route.continue_()
+    page.route('**/rpc', replacement)
     frame.locator('#notice-recreate').click()
-    page.wait_for_timeout(1500)
+    wait(frame, '!matsugitWorkspace.state.saving')
+    page.unroute('**/rpc', replacement)
     assert source.read_text() == 'Somebody else put a file here.\n'
     frame.evaluate('matsugitWorkspace.reload()')
     wait(frame, 'matsugitWorkspace.state.conflict && matsugitWorkspace.state.reviewWhole')

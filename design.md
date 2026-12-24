@@ -1,5 +1,12 @@
 # matsugit design
 
+## Print layout readiness
+
+Reveal can report ready before it attaches the PDF pages. Pass the fragment
+option at startup, wait for mounted pages and the end of the mode transition,
+then check fonts and diagrams and fit the printed slides. A delayed layout
+fixture covers the blank-page race. The document print path is independent.
+
 ## Formatted focus
 
 CodeMirror owns the editor root attributes, including the focused class.
