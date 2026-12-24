@@ -90,10 +90,21 @@ with tempfile.TemporaryDirectory(prefix='matsugit-git-ux-') as temp:
             frame.locator('#git-exchange-start').click()
             frame.locator('#merge-dialog').wait_for(state='visible'); frame.locator('#merge-apply').click()
             frame.locator('#git-exchange-confirmation').wait_for(state='visible')
-            head=git(repo,'rev-parse','HEAD'); source.write_text(source.read_text()+'\nAgent later edit\n')
+            head=git(repo,'rev-parse','HEAD')
+            before=source.read_text()
+            later=before+'\nAgent later edit\n'
+            source.write_text(later)
+            # Both the editor poll and the Git worker can notice a late edit
+            # first. Exercise the editor path explicitly on the narrower host.
+            if os.getenv('MATSUGIT_TEST_HOST')=='cursor':
+                wait(frame,'!!matsugitWorkspace.state.incomingReady')
             frame.locator('#git-exchange-confirm').click(); wait(frame,'!matsugitWorkspace.state.delivering')
-            assert 'changed since review' in frame.locator('#git-sync-progress').inner_text()
-            assert git(repo,'rev-parse','HEAD')==head and 'Agent later edit' in source.read_text()
+            explanation=frame.locator('#git-sync-progress').inner_text()
+            assert 'changed since review' in explanation, explanation
+            assert frame.locator('#git-exchange-confirmation').is_hidden()
+            assert git(repo,'rev-parse','HEAD')==git(remote,'rev-parse','main')==head
+            assert source.read_text()==later
+            assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')==before
             assert frame.locator('#git-sync-check').is_enabled()
             frame.locator('#git-sync-check').click(); wait(frame,'!matsugitWorkspace.state.delivering')
             assert 'No incoming' in frame.locator('#git-sync-progress').inner_text()

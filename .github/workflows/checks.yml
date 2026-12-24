@@ -86,6 +86,8 @@ jobs:
           MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/share-browser.py
           python3 codex-plugin/tests/git-sync-browser.py
           MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/git-sync-browser.py
+          python3 codex-plugin/tests/git-exchange-browser.py
+          MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/git-exchange-browser.py
           python3 codex-plugin/tests/check-browser.py
           MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/check-browser.py
           python3 codex-plugin/tests/document-check-browser.py

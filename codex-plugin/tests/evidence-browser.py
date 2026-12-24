@@ -50,6 +50,25 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 page.evaluate("Reveal.configure({transition:'none',scrollActivationWidth:null});Reveal.toggleScrollView?.(false)")
                 page.wait_for_selector('.reveal > .footer .ff-reader-tools')
             check_tools(page,slides)
+            find=page.get_by_role('button',name='Find',exact=True)
+            find.focus()
+            find.click()
+            field=page.get_by_role('searchbox',name='Search this file')
+            field.press('/')
+            assert field.input_value()=='/'
+            # Send the next key before Chromium delivers the queued close
+            # event. The previous input can still be its target.
+            assert field.evaluate("""input=>{
+              input.closest('dialog').close();
+              const key=new KeyboardEvent('keydown',{key:'/',bubbles:true,cancelable:true});
+              input.dispatchEvent(key);
+              return key.defaultPrevented && document.querySelector('.ff-reader[open] input')!==input;
+            }""")
+            page.get_by_role('dialog',name='Find').wait_for()
+            assert field.input_value()==''
+            page.keyboard.press('Escape')
+            page.locator('dialog.ff-reader').first.wait_for(state='detached')
+            assert find.evaluate('f=>document.activeElement===f')
             page.keyboard.press('/')
             page.get_by_role('dialog',name='Find').wait_for()
             assert not page.get_by_role('button',name='Changes',exact=True).count()

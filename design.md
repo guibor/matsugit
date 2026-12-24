@@ -1,5 +1,16 @@
 # matsugit design
 
+## Reader focus
+
+The active dialog and the original focus target are tracked separately.
+Replacing a panel retains the outside target. A delayed close cannot remove
+focus from the new panel. A closed input awaiting that event no longer
+blocks reader shortcuts, while active controls keep their normal editing keys.
+
+Git review has two guards. If the editor already observed an incoming edit,
+invalidate confirmation before sending a commit request. Otherwise the Git
+worker rechecks versions at commit time. Neither guard discards local text.
+
 ## One draft and multiple outputs (0.44)
 
 The editor owns the Markdown and its undo history. Preview origins are line

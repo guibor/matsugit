@@ -10,8 +10,12 @@ export function gitExchange({call, state, text, hasUnsaved, run, lock, isBusy, r
     $('git-exchange-start').textContent = 'Review and push...';
   }
   function current() {
-    if (!reviewed || reviewed.view !== view() || text() !== reviewed.source || !clean())
-      throw Error('The draft changed. Save/review it first, then check Git again. Nothing was pushed.');
+    if (!reviewed || reviewed.view !== view())
+      throw Error('The open document changed since review. Check this document again. Nothing was pushed.');
+    if (state.incomingReady || state.conflict)
+      throw Error('The file changed since review. Close Git sync and review the incoming edit first. Nothing was pushed.');
+    if (text() !== reviewed.source || !clean())
+      throw Error('The draft changed since review. Save or review your changes, then check Git again. Nothing was pushed.');
   }
   function files(data) {
     $('git-exchange-source').textContent = data.relative + ' (document)';
@@ -74,7 +78,7 @@ export function gitExchange({call, state, text, hasUnsaved, run, lock, isBusy, r
     const message = $('git-exchange-message').value.trim();
     if (!message) { $('git-sync-progress').textContent = 'Enter a commit message.'; return; }
     try { current(); }
-    catch (error) { $('git-sync-progress').textContent = error.message; return; }
+    catch (error) { reset(); $('git-sync-progress').textContent = error.message; return; }
     const checked = reviewed, result = candidate;
     lock(true); $('git-sync-progress').textContent = 'Checking versions, committing and pushing...';
     try {

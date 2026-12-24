@@ -131,7 +131,7 @@
     return null;
   }
   const host = () => document.fullscreenElement || document.body;
-  let tools, back, modal, history = [];
+  let tools, back, modal, returnFocus, history = [];
   function openSlide(slide,fragment) {
     const page=slide?.closest('.scroll-page');
     if (page && Reveal.isScrollView?.()) page.scrollIntoView({behavior:'instant',block:'start'});
@@ -185,12 +185,21 @@
   }
   function panel(title,origin) {
     close();
+    // A replacement dialog must return focus outside the outgoing panel.
+    if (!modal?.contains(origin)) returnFocus=origin;
     modal?.close();
     const dlg = make('dialog'), head = make('header'), body = make('div');
     dlg.className = 'ff-reader'; dlg.setAttribute('aria-label',title);
     head.append(make('strong',title),command('Close',()=>dlg.close()));
     body.className='ff-reader-body'; dlg.append(head,body);
-    dlg.onclose=()=>{ dlg.remove(); if(modal===dlg){modal=null;origin?.focus?.({preventScroll:true});close();} };
+    dlg.onclose=()=>{
+      dlg.remove();
+      if (modal!==dlg) return;
+      const opener=returnFocus;
+      modal=returnFocus=null;
+      opener?.focus?.({preventScroll:true});
+      close();
+    };
     dlg.onkeydown=e=>e.stopPropagation();
     dlg.onclick=e=>{ e.stopPropagation(); if(e.target===dlg) dlg.close(); };
     host().append(dlg); modal=dlg; dlg.showModal();
@@ -656,7 +665,10 @@
     document.addEventListener('slidechanged',()=>requestAnimationFrame(refresh),true);
     document.addEventListener('fullscreenchange',refresh);
     document.addEventListener('keydown',e=>{
-      if (modal?.open || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
+      if (modal?.open || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      // After Escape, the closed search field can still receive a key until
+      // the asynchronous close event. Ignore typing only in live controls.
+      if (e.target.closest?.('input,textarea,select,[contenteditable]') && !modal?.contains(e.target)) return;
       if (e.key==='/' || (e.key==='Escape' && !active && history.length)) {
         e.preventDefault(); e.stopPropagation();
         if (e.key==='/') explore(); else goBack();

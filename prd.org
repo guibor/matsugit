@@ -1,5 +1,12 @@
 #+title: matsugit product requirements
 
+* Changed requirement: repeated reader shortcuts (2026-12-24)
+Find must reopen immediately after Escape, even while the browser is
+finishing the previous close. A slash in an active input is ordinary text.
+Closing the final panel returns focus to the original control.
+If a file or draft changes after Git review, discard the stale confirmation,
+retain both versions and say which review is needed before another push.
+
 * Changed requirement: one draft, different audiences (2026-12-24)
 Write, Story and Read are activities, independent of Document and Slides.
 Click a title, cell or sentence in the preview to reach its exact words.
