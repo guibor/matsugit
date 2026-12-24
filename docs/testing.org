@@ -29,9 +29,14 @@ replace visual review.
 Run =deck-check-browser.py= to measure the entire presentation. Verify
 that an off-screen overflow is found, the active slide and cursor stay in
 place, and editing invalidates both completed and in-progress checks.
-Run =preview-speed-browser.py= with both hosts. Record key handling,
-visible text, confirmed result, navigation, mode switches and reopen after
-editing separately. Do not compare cold Quarto builds to cached edits.
+Run =preview-speed-browser.py= with both hosts. Record key handling, the
+preview text change, the next animation frame, confirmation, navigation,
+mode switches and reopen separately. The browser can delay a frame after
+the text changes. Neither event proves that the renderer accepted the edit.
+For a warm table edit, =codex-plugin/tests/browser.py= measures from typing
+through the preview acknowledgement in the browser itself. The manual
+refresh skips the automatic typing delay. Compare like with like, not a
+cold Quarto build against a cached edit.
 
 In a temporary project and a clean host profile, ask people unfamiliar
 with the product to complete the following tasks without hints. Observe

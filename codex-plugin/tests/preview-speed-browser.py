@@ -45,7 +45,8 @@ def test(page,frame):
           const observer=new MutationObserver(()=>{
             if (section.textContent.includes(expected)) {
               observer.disconnect();
-              requestAnimationFrame(()=>{window.seen=performance.timeOrigin+performance.now();});
+              const dom=performance.timeOrigin+performance.now();
+              requestAnimationFrame(()=>{window.seen={dom,frame:performance.timeOrigin+performance.now()};});
             }
           });
           observer.observe(section,{childList:true,subtree:true,characterData:true});
@@ -60,7 +61,7 @@ def test(page,frame):
           const timer=setTimeout(()=>fail(Error('No visible edit')),8000);
           function wait(){ if(window.seen) {clearTimeout(timer); done(window.seen);} else requestAnimationFrame(wait); }
           wait();
-        })""")-stats['start']
+        })""")
         frame.evaluate("""()=>new Promise((done,fail)=>{
           const timer=setTimeout(()=>fail(Error('No confirmed edit')),30000);
           function wait(){ if("""+current+""") {clearTimeout(timer); done();} else requestAnimationFrame(wait); }
@@ -69,7 +70,8 @@ def test(page,frame):
         confirmed=frame.evaluate('performance.timeOrigin+performance.now()')-stats['start']
         assert frame.evaluate('matsugitWorkspace.state.lastRefresh.kind')=='patch'
         assert preview.locator('section.present p',has_text=expected).first.is_visible()
-        print(f"Edit {n+1}: key {stats['key']:.1f}, visible {seen:.1f}, confirmed {confirmed:.1f} ms",flush=True)
+        print(f"Edit {n+1}: key {stats['key']:.1f}, preview text {seen['dom']-stats['start']:.1f}, "
+              f"next frame {seen['frame']-stats['start']:.1f}, confirmed {confirmed:.1f} ms",flush=True)
     reparses=frame.evaluate('probe.parses')-first
     print('Full HTML parses during three patches:',reparses,flush=True)
     assert reparses<=1

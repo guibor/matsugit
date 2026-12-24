@@ -84,14 +84,17 @@ try:
         ui.locator('#sync').uncheck()
         before_url = ui.locator('#preview').get_attribute('src')
         preview.evaluate('window.keptDiagram = document.querySelector("svg.mermaid-js")')
-        started = time.monotonic()
-        frame.evaluate('''() => {
+        # Measure the manual edit through the iframe acknowledgement, not
+        # the next 250 ms iteration of the test driver's polling loop.
+        warm_ms = frame.evaluate('''async () => {
           const w = matsugitWorkspace, at = w.editor.state.doc.toString().indexOf('12 days');
+          const started = performance.now();
           w.editor.dispatch({changes:{from:at,to:at+7,insert:'10 days'}});
-          void w.render();
+          await w.render();
+          if (w.state.rendering || w.state.renderedRevision !== w.state.revision)
+            throw Error('Table edit did not finish rendering the current draft');
+          return performance.now() - started;
         }''')
-        wait_until(frame, '!matsugitWorkspace.state.rendering && matsugitWorkspace.state.renderedRevision === matsugitWorkspace.state.revision')
-        warm = time.monotonic() - started
         assert frame.evaluate('matsugitWorkspace.state.lastRefresh.kind') == 'patch'
         assert frame.evaluate('matsugitWorkspace.state.lastRefresh.changed') == 1
         assert ui.locator('#preview').get_attribute('src') == before_url
@@ -100,7 +103,7 @@ try:
         assert preview.evaluate('Reveal.getIndices().h') == 1
         assert '10 days' in preview.locator('section.present table').inner_text()
         assert source.read_text() == original
-        print(f'Warm table-cell refresh: {warm:.3f}s; iframe, current slide and Mermaid preserved', flush=True)
+        print(f'Warm table-cell refresh: {warm_ms / 1000:.3f}s; iframe, current slide and Mermaid preserved', flush=True)
         # The hidden document is stale until selected, then gets its own patch.
         ui.locator('[data-format="document"]').click()
         wait_until(frame, '!matsugitWorkspace.state.rendering && matsugitWorkspace.state.renderedRevision === matsugitWorkspace.state.revision')
