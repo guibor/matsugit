@@ -16,11 +16,13 @@ def main():
     if source.suffix.lower() not in {'.md', '.markdown', '.qmd', '.org'}:
         raise ValueError('Unsupported document format')
     # A document's project settings may choose styling, never an executable.
-    overrides = {'theme': request.get('theme'), 'quarto': os.environ.get('QUARTO', 'quarto')}
+    overrides = {'theme': request.get('theme'), 'quarto': os.environ.get('QUARTO', 'quarto'),
+                 'audience': request.get('audience')}
     settings = config(source, overrides)
     with contextlib.redirect_stdout(sys.stderr):
         result = render(settings, Path(request['output']), request['text'],
-                        request.get('format', 'document'), request.get('base'), reopen=request.get('reopen', False))
+                        request.get('format', 'document'), request.get('base'), reopen=request.get('reopen', False),
+                        replay_base=request.get('replayBase'))
     print(json.dumps(result))
 
 

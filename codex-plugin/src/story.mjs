@@ -1,4 +1,4 @@
-import {createElement, GripVertical, ArrowUp, ArrowDown, ArrowRightLeft, ChevronLeft, ChevronRight, ChevronDown, Code, Plus, FolderPlus, X, Sparkles, RectangleHorizontal, LayoutGrid, Eye, EyeOff} from 'lucide';
+import {createElement, GripVertical, ArrowUp, ArrowDown, ArrowRightLeft, ChevronLeft, ChevronRight, ChevronDown, Code, Plus, FolderPlus, X, Sparkles, RectangleHorizontal, LayoutGrid, Eye, EyeOff, Maximize2} from 'lucide';
 import {headingClass} from './section-actions.mjs';
 import {undo, redo, isolateHistory} from '@codemirror/commands';
 import {Transaction} from '@codemirror/state';
@@ -350,7 +350,7 @@ export function storyView({editor, state, enabled, notice, sourceView, changed, 
         if (visibility.active) { const badge=document.createElement('small'); badge.textContent='Hidden from presentation'; body.append(badge); }
       }
       if (node.kind === 'slide' && previewSlide) {
-        const peek = button(Eye, 'Preview slide', () => {
+        const peek = button(Maximize2, 'Preview slide', () => {
           finishEdit(); previewSlide(storyModel(text(),org()).slides.find(slide => slide.from === node.from) || node);
         });
         peek.disabled = !enabled() || !!visibility?.active; actions.append(peek);

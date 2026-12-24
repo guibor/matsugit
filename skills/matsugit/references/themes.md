@@ -144,3 +144,10 @@ a filled, high-contrast band, near-body-size type and stronger weight. Set
 `--ff-takeaway-bg` and `--ff-takeaway-ink` for the theme (default white ink on
 its accent), and verify at least 4.5:1 text contrast. Keep source notes quiet.
 Do not add invented takeaway wording or shrink evidence to make room.
+
+For the default and starter slide geometry, set `"layout-version": 2` in
+the selected theme manifest. This opts into balanced titles, centered section
+slides, full-width tables, theme-aware diagrams and reserved takeaway space.
+It is not inherited implicitly from a base theme. Check dense tables, long
+claims, a single sparse slide and PDF output before enabling this in an
+existing theme. Explicit widths and no-fit slides remain author choices.

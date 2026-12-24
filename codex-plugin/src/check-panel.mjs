@@ -5,6 +5,8 @@ import {createElement, CircleCheck, TriangleAlert, Lightbulb, X} from 'lucide';
 import {checkDeck, checkSummary, rendererFinding, findingsForFormat} from './check.mjs';
 import {storyModel} from './story-model.mjs';
 import {slideSpacing, layoutControl} from './layout-edit.mjs';
+import {splitProposal} from './content-review.mjs';
+import {structure} from './structure.mjs';
 
 const $ = id => document.getElementById(id);
 
@@ -18,7 +20,7 @@ function prose(text) {
   return fragment;
 }
 
-export function checkPanel({editor, isOrg, enabled, renderError, format = () => 'slides', renderedFindings = () => [], show, compare, askAgent, toggled = () => {}, changed = () => {}}) {
+export function checkPanel({editor, isOrg, enabled, renderError, format = () => 'slides', renderedFindings = () => [], show, compare, previewSplit, askAgent, toggled = () => {}, changed = () => {}}) {
   const chip = $('check-status'), panel = $('check-panel'), list = $('check-list'), feedback = $('check-feedback');
   let findings = [], timer, revision = null;
   $('check-close').append(createElement(X));
@@ -36,10 +38,12 @@ export function checkPanel({editor, isOrg, enabled, renderError, format = () => 
     if (failure && !found.some(item => item.severity === 'problem')) found.unshift(rendererFinding(failure));
     // A measured fit problem supersedes the approximate word-count tip.
     found = found.filter(item => item.code !== 'slide-dense' || !measured.some(fit => fit.from === item.from));
-    found.push(...measured);
+    found.push(...measured.map(f=>({...f})));
     if (!isOrg()) for (const finding of found) {
       if (!['rendered-fit','slide-dense'].includes(finding.code) || finding.from === null) continue;
       const spacing = slideSpacing(text(),finding.from);
+      if (finding.code==='slide-dense' || finding.splittable)
+        finding.split=splitProposal(revision,structure(revision),finding.from);
       if (spacing && !spacing.active) finding.fix = {label:'Try compact spacing', changes:[slideSpacing(text(),finding.from,true)]};
     }
     return findingsForFormat(found, format()).sort((a,b) => Number(b.severity === 'problem') - Number(a.severity === 'problem'));
@@ -61,8 +65,29 @@ export function checkPanel({editor, isOrg, enabled, renderError, format = () => 
       control.onclick = run; actions.append(control); return control;
     };
     if (finding.from !== null) button('Show', 'Go to this line', () => show(finding.from));
+    if (Number.isInteger(finding.related)) {
+      const label=finding.code==='duplicate-target'?'First heading':'Show evidence';
+      button(label,'Go to the referenced line',()=>{ if (revision===text()) show(finding.related); else refresh(); });
+    }
     if (compare && !isOrg() && format()==='slides' && ['rendered-fit','table-dense','slide-dense'].includes(finding.code))
       button('Compare slide layouts','Preview alternatives before making a change',()=>compare(finding.from));
+    if (finding.split && previewSplit && format()==='slides') {
+      const {change,heading,label}=finding.split, snapshot=revision;
+      button('Preview split','Continue before: '+label,()=>{
+        if (snapshot!==text()) { refresh(); return; }
+        const preview=snapshot.slice(0,change.from)+change.insert+snapshot.slice(change.from);
+        previewSplit(heading,preview);
+        const caption=document.createElement('small');
+        caption.textContent='Second slide starts with: '+label;
+        actions.replaceChildren(caption);
+        button('Insert break','Add the previewed break to this draft.',()=>{
+          if (!enabled() || snapshot!==text()) { refresh(); return; }
+          editor.dispatch({changes:change,userEvent:'input',annotations:layoutControl.of(true)});
+          refresh(); feedback.textContent='Added a slide break. Undo restores the previous slide.';
+        });
+        button('Cancel','Keep one slide.',refresh);
+      });
+    }
     if (finding.splitTable) button('Preview row split', 'Choose where the table continues on a second slide.', () => {
       if (revision !== text()) { refresh(); return; }
       const snapshot = revision, plan = finding.splitTable, nl = snapshot.includes('\r\n')?'\r\n':'\n';
@@ -121,6 +146,8 @@ export function checkPanel({editor, isOrg, enabled, renderError, format = () => 
     $('check-icon').replaceChildren(createElement(summary.problems ? TriangleAlert : summary.tips ? Lightbulb : CircleCheck));
     $('check-label').textContent = !findings.length ? 'Check draft' : summary.label;
     const documentMode = format() === 'document';
+    $('check-slides').hidden = documentMode;
+    $('check-slides-status').hidden = documentMode;
     $('compare-layouts').hidden = documentMode || isOrg() || !compare;
     panel.setAttribute('aria-label', documentMode ? 'Document check' : 'Slide check');
     chip.title = summary.problems ? 'Open issues for this view.' : summary.tips ? 'Open suggestions for this view.' : documentMode ? 'No document problems found' : 'No problems found in the slide structure';

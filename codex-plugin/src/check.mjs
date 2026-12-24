@@ -2,6 +2,7 @@
 // file access, no model call. The renderer stays the authority; this explains
 // the common mistakes early, names the slide and line, and offers a safe fix.
 import {structure, frontmatterLength} from './structure.mjs';
+import {evidenceReview} from './content-review.mjs';
 
 // Part limits mirror matsugit/layout.py (columns, rows) and components.LIMITS.
 const LIMITS = {columns: [2, 3], rows: [2, 3], metrics: [1, 4], comparison: [2, 3],
@@ -409,6 +410,32 @@ export function checkDeck(source, org = false, measured = []) {
       }
       index = end;
     }
+  }
+  // Align the review with the publishable source. Never cite notes, comments,
+  // draft material beyond the boundary or literal Markdown examples as evidence.
+  const end = parsed.exportEnd?.from ?? source.length;
+  const excluded = blocks.filter(block=>block.opaque || ['source','sources','comment','notes'].includes(block.role));
+  const visible = line=>line.from>=settingsEnd && line.from<end && !line.literal &&
+    !excluded.some(block=>line.from>=block.from && line.from<=block.to);
+  const content=lines.filter(visible);
+  for (const {line,other,message} of evidenceReview(content,blocks.filter(b=>b.role==='chart'))) {
+    const existing=findings.find(f=>f.code==='evidence-mismatch' && f.from===line.from);
+    if (existing) existing.related=other.from;
+    else {
+      add('evidence-mismatch','tip',line.from,message,'Check that these refer to the same period and scope.');
+      findings.at(-1).related=other.from;
+    }
+  }
+  const ids=new Map();
+  for (const line of content) {
+    if (!/^ {0,3}#{1,6} /.test(line.text)) continue;
+    const id=/\{(?:[^{}]*\s)?#([\w:.-]+)(?:\s[^{}]*)?\}\s*$/.exec(line.text)?.[1];
+    if (!id) continue;
+    if (!ids.has(id)) { ids.set(id,line); continue; }
+    const earlier=ids.get(id);
+    add('duplicate-target','tip',line.from,'Two headings share the link #'+id+' (first on line '+(earlier.index+1)+').',
+      'Give the second heading a different link and check any references to it.');
+    findings.at(-1).related=earlier.from;
   }
   return findings.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'problem' ? -1 : 1) || a.from - b.from);
 }

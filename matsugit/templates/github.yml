@@ -16,6 +16,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
       - uses: quarto-dev/quarto-actions/setup@v2
       - uses: actions/setup-node@v4
         with:
@@ -25,6 +27,8 @@ jobs:
       - name: Prepare isolated chart backend
         run: python3 .matsugit-ci/charts.py --setup
       - name: Render documents before slides, without executing document code
+        env:
+          MATSUGIT_PREVIOUS_DEPLOYED_REVISION: ${{ vars.MATSUGIT_PREVIOUS_DEPLOYED_REVISION }}
         run: python3 .matsugit-ci/build.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4

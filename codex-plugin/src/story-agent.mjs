@@ -118,8 +118,12 @@ export function storyAgent({snapshot, sender, call, read, apply, notice,compareS
     if(!prepared) return;
     let after=base.text;
     for(const {from,to,insert} of [...prepared.changes].reverse()) after=after.slice(0,from)+insert+after.slice(to);
-    const index=Math.max(0,prepared.review.findIndex(r=>r.before!==r.after));
-    return compareSnapshots({before:base.text,after,labels:['Current draft','Proposal'],indices:[index,index]});
+    // Follow a renamed slide through a reorder rather than comparing two
+    // unrelated slides that happen to occupy the same position.
+    let index=prepared.review.findIndex(r=>outline[r.original-1].title!==r.after);
+    if(index<0) index=Math.max(0,prepared.review.findIndex((r,i)=>r.original!==i+1));
+    return compareSnapshots({before:base.text,after,labels:['Current draft','Proposal'],
+      slideNumbers:[prepared.review[index].original,index+1]});
   });
   el('apply').onclick = run(async () => {
     if (!prepared) return;

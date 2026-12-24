@@ -9,6 +9,7 @@ import {layoutControl} from './layout-edit.mjs';
 import {previewHtml} from './preview.js';
 import {recommendLayout, explainChoice, layoutDescription} from './layout-ranking.mjs';
 import {previewTextChange} from './preview-text.mjs';
+import {numberChange} from './block-actions.mjs';
 
 function element(tag, label) {
   const el=document.createElement(tag);
@@ -39,6 +40,18 @@ function popup(editor,enabled,title) {
     } catch(error) { status.textContent=error.message; }
   }
   return {dlg,run};
+}
+export function numberEditor({editor,series,enabled}) {
+  const {dlg,run}=popup(editor,enabled,'Key numbers');
+  const fields=series.items.map(({label,value})=>{
+    const field=element('input'), row=element('label',value);
+    field.value=label;field.maxLength=80;field.placeholder='Label';
+    row.append(field);dlg.append(row);
+    return field;
+  });
+  const actions=element('footer');
+  actions.append(button('Apply',()=>run(()=>({changes:numberChange(series,fields.map(f=>f.value))}))));
+  dlg.append(actions);dlg.showModal();fields[0].focus();
 }
 export function phraseAction({editor,action,range,enabled,notice,ask}) {
   const {from,to,label}=range, source=editor.state.doc.toString();
@@ -132,6 +145,7 @@ export function phraseAction({editor,action,range,enabled,notice,ask}) {
 
 export function editRenderedText({editor,range,enabled,rect}) {
   const {dlg,run}=popup(editor,enabled,'Edit text');
+  if (range.role) dlg.querySelector('strong').textContent='Edit '+range.role.toLowerCase();
   const field=element('textarea'), actions=element('footer');
   field.setAttribute('aria-label','Preview text');
   field.rows=Math.min(8,Math.max(2,Math.ceil(range.label.length/40)));

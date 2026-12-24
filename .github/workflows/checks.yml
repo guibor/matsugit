@@ -10,7 +10,7 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,6 +61,12 @@ jobs:
         run: |
           python3 -m pip install --require-hashes -r matsugit/dependencies/export.txt
           python3 -m playwright install --with-deps chromium
+      - name: Check audience selection in editable source, HTML, PDF and PowerPoint
+        env:
+          MATSUGIT_CORPUS_EXPORT: '1'
+        run: |
+          command -v pdftotext || sudo apt-get install -y poppler-utils
+          python3 -m unittest discover -s tests -p test_workflow_corpus.py -k test_view_in_every_export_artifact -v
       - name: Present and exit the standalone demo without fullscreen
         run: |
           python3 -m matsugit render examples/automotive-story.md --theme default --output "$RUNNER_TEMP/automotive"
@@ -89,9 +95,9 @@ jobs:
           MATSUGIT_STANDARD_MCP: '1'
         run: |
           python3 codex-plugin/tests/cursor-editing-browser.py
-          for test in compact-workspace preview-edit slide-selection edit-latency; do
+          for test in compact-workspace preview-edit slide-selection edit-latency block-actions selection-review audience-views content-review preview-speed draft-safety workflow-corpus; do
             python3 "codex-plugin/tests/$test-browser.py"
-            MATSUGIT_TEST_HOST=cursor python3 "codex-plugin/tests/$test-browser.py"
+            MATSUGIT_TEST_HOST=cursor MATSUGIT_STANDARD_MCP=1 python3 "codex-plugin/tests/$test-browser.py"
           done
       - name: Native VS Code editor and save/review contract
         run: |
@@ -101,6 +107,9 @@ jobs:
           VSCODE_EXECUTABLE=/tmp/VSCode-linux-x64/code python3 vscode-extension/tests/browser.py
       - name: Draft safety and publication UI
         run: |
+          python3 codex-plugin/tests/slide-transfer-browser.py
+          python3 codex-plugin/tests/deck-check-browser.py
+          MATSUGIT_TEST_HOST=cursor MATSUGIT_STANDARD_MCP=1 python3 codex-plugin/tests/deck-check-browser.py
           MATSUGIT_TITLE_PDF=1 python3 -m unittest discover -s tests -p test_title_exports.py -v
           python3 -m unittest discover -s tests -p test_fixed_media.py -v
           python3 -m unittest discover -s tests -p test_automatic_fit.py -v
@@ -118,6 +127,7 @@ jobs:
           MATSUGIT_STANDARD_MCP=1 MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/preview-freshness-browser.py
           MATSUGIT_STANDARD_MCP=1 MATSUGIT_TEST_HOST=cursor MATSUGIT_TEST_MAC_KEYS=1 python3 codex-plugin/tests/ordinary-edits-browser.py
           python3 codex-plugin/tests/export-save-browser.py
+          python3 codex-plugin/tests/delivery-browser.py
           python3 codex-plugin/tests/document-export-browser.py
           MATSUGIT_TEST_HOST=cursor python3 codex-plugin/tests/document-export-browser.py
           python3 codex-plugin/tests/setup-check-browser.py

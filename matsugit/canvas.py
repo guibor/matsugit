@@ -1,5 +1,4 @@
 """Opt-in local HTML canvases, isolated from the containing document."""
-from copy import deepcopy
 import html
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -56,4 +55,4 @@ def prepare(node, directory):
                   'referrerpolicy="no-referrer" srcdoc="' + html.escape(payload, quote=True) + '"></iframe>'
                   '</dialog><figcaption>' + title + '</figcaption></figure>')
         return {'t':'RawBlock', 'c':['html', output]}
-    return {key:prepare(value, directory) for key,value in deepcopy(node).items()}
+    return {key:prepare(value, directory) for key,value in node.items()}

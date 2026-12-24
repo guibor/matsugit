@@ -3,7 +3,7 @@ import {exportMime} from './download.mjs';
 import {gitExchange} from './git-exchange.js';
 import {deliveryJob} from './delivery-job.mjs';
 
-export function delivery({call, state, text, theme, notice, download, downloadFile, demo, reload, load, follow, hasUnsaved, refreshControls, publication, mergeReview}) {
+export function delivery({call, state, text, audiences, theme, notice, download, downloadFile, demo, reload, load, follow, hasUnsaved, refreshControls, publication, mergeReview}) {
   const $ = id => document.getElementById(id);
   let busy = false, plan = null, options = {}, syncPlan = null;
   let prepared = null;
@@ -36,6 +36,7 @@ export function delivery({call, state, text, theme, notice, download, downloadFi
     refreshControls();
     for (const id of ['export-run', 'export-download-retry', 'export-save-local', 'publish-review', 'publish-confirm', 'publish-move', 'export-format', 'export-destination', 'publish-target', 'publish-build', 'export-replace', 'repository-toggle', 'repository-provider', 'repository-host', 'repository-name', 'repository-list', 'repository-more', 'repository-connect']) $(id).disabled = value;
     $('export-save-local').disabled = value || !!prepared?.saved;
+    $('export-audience').disabled=$('audience-edit').disabled=value;
     $('git-sync').disabled = demo || value;
     $('git-sync-check').disabled = value;
     $('git-sync-publish').disabled = value;
@@ -119,6 +120,7 @@ export function delivery({call, state, text, theme, notice, download, downloadFi
     if (demo) { download(); return; }
     if (busy) return;
     $('export-dialog').showModal();
+    audiences.exportChoices();
     $('export-format').value = state.format === 'document' ? 'pdf-document' : 'pdf';
     $('export-progress').textContent = '';
     prepared = null; $('export-ready').hidden = true;
@@ -139,16 +141,31 @@ export function delivery({call, state, text, theme, notice, download, downloadFi
     finally { lock(false); $('export-format').onchange(); }
   };
   $('close-export').onclick = () => $('export-dialog').close();
-  $('export-destination').onchange = () => {
-    $('export-replace-row').hidden = $('export-destination').value !== 'sync';
+  function clearDelivery() {
+    prepared = null;
+    $('export-ready').hidden = $('export-saved-path').hidden = true;
+    $('export-saved-path').value = $('export-progress').textContent = '';
     $('export-replace').checked = false;
+  }
+  $('export-destination').onchange = () => {
+    clearDelivery();
+    $('export-replace-row').hidden = $('export-destination').value !== 'sync';
   };
-  $('export-format').onchange = () => {
+  $('export-format').onchange = event => {
+    // Programmatic refreshes after delivery must keep that file retryable.
+    if (event) clearDelivery();
     const source = $('export-format').value === 'source';
+    $('export-audience').disabled=$('audience-edit').disabled=source;
+    $('export-format').querySelector('[value=source]').disabled=!!$('export-audience').value;
     if (source) $('export-destination').value = 'download';
     $('export-destination').disabled = source;
     $('export-replace-row').hidden = source || $('export-destination').value !== 'sync';
     $('pptx-warning').hidden = $('export-format').value !== 'pptx';
+  };
+  $('export-audience').onchange=()=>{
+    clearDelivery();
+    audiences.describe();
+    $('export-format').onchange();
   };
   async function sendPrepared() {
     $('export-ready').hidden = false;
@@ -202,16 +219,24 @@ export function delivery({call, state, text, theme, notice, download, downloadFi
     const view = selection.endsWith('-document') ? 'document' : 'slides';
     const format = selection.replace(/-document$/, '');
     const args = snapshot(), sync = $('export-destination').value === 'sync';
-    const filename = args.name.replace(/\.[^.]+$/, '') + (view === 'document' ? '-document' : '') + '.' + format;
+    const audience=$('export-audience').value;
+    if (audience && !audiences.current()) {
+      $('export-progress').textContent='Check the selected sections again before exporting. No file was created.';
+      audiences.describe();
+      return;
+    }
+    if (audience) args.audience=audience;
+    const filename = args.name.replace(/\.[^.]+$/, '') + (audience?'-'+audience:'') + (view === 'document' ? '-document' : '') + '.' + format;
     prepared = null; $('export-ready').hidden = true;
     $('export-saved-path').hidden = true;
     lock(true); $('export-progress').textContent = 'Preparing export...';
     try {
       if (format === 'source') {
+        if (audience) throw Error('Use ZIP for the selected sections and their Markdown source.');
         prepared = {name:args.name,blob:new Blob([args.text],{type:'text/plain;charset=utf-8'})};
         await sendPrepared(); return;
       }
-      const job = await run('export', {...args, format, view, sync_folder:sync, replace:$('export-replace').checked}, $('export-progress'));
+      const job = await run(audience?'export-view':'export', {...args, format, view, sync_folder:sync, replace:$('export-replace').checked}, $('export-progress'));
       if ($('export-destination').value === 'local') {
         prepared = {name:filename, job:job.job, owner:job.owner, warnings:job.result.warnings};
         $('export-download-retry').hidden = true; $('export-save-local').hidden = false; $('export-local-target').hidden = true;

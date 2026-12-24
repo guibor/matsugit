@@ -43,6 +43,15 @@ test('built plugin initializes and exposes the app, file handler and versioned f
     assert.deepEqual((await review({ticket})).structuredContent.plan,plan);
     assert.equal((await propose(ticket,plan)).isError,true);
     assert.equal((await propose('01234567-89ab-4cde-8fab-0123456789ab',plan)).isError,true);
+    const token=(await review({kind:'text'})).structuredContent.ticket;
+    const suggestions={reason:'Fewer words',options:[{text:'Try this.'}]};
+    const respond = key=>client.callTool({name:'matsugit_propose_text',arguments:{ticket:key,plan:suggestions}});
+    assert.equal((await propose(token,plan)).isError,true);
+    assert.equal((await review({ticket:token})).isError,true);
+    assert.equal((await respond(ticket)).isError,true);
+    assert.equal((await respond(token)).structuredContent.applied,false);
+    assert.deepEqual((await review({ticket:token,kind:'text'})).structuredContent.plan,suggestions);
+    assert.equal((await respond(token)).isError,true);
     assert.equal(fs.readFileSync(file,'utf8'),'# Original\n');
     const doctor = await client.callTool({name:'matsugit_doctor',arguments:{}});
     assert.equal(doctor.structuredContent.workspace_version,client.getServerVersion().version);

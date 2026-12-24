@@ -198,4 +198,62 @@
             (should (equal (matsugit--themes) '("default" "example")))))
       (delete-directory root t))))
 
+(ert-deftest matsugit-snapshot-review-only-accepts-remaining-passages ()
+  (let ((answers '(?m ?a)))
+    (cl-letf (((symbol-function 'read-char-choice) (lambda (&rest _) (pop answers))))
+      (should (equal (matsugit--copy-choices
+                      '(((text . "Start\n"))
+                        ((base . "Old") (local . "Mine\n") (incoming . "Other\n"))
+                        ((base . "Old") (local . "Two") (incoming . "Their two\n"))
+                        ((base . "Old") (local . "Three") (incoming . "Their three\n"))))
+                     "Start\nMine\nTheir two\nTheir three\n")))))
+
+(ert-deftest matsugit-snapshot-sync-no-personal-repo-or-unrelated-save ()
+  (with-temp-buffer
+    (setq buffer-file-name "/tmp/matsugit-example.md")
+    (insert "Unsaved")
+    (let (called)
+      (cl-letf (((symbol-function 'matsugit--binding) (lambda (_) t))
+                ((symbol-function 'matsugit--copy-request) (lambda (_ args _callback) (setq called args)))
+                ((symbol-function 'matsugit--sync-checkout) (lambda (_) (ert-fail "Unexpected pull"))))
+        (should-error (matsugit-sync-from-git nil) :type 'user-error)
+        (should-not called)
+        (matsugit-sync-from-git t)
+        (should (equal called '("--check")))
+        (should (buffer-modified-p))))))
+
+(ert-deftest matsugit-views-are-offered-only-from-the-preamble ()
+  (with-temp-buffer
+    (let ((matsugit-target-repo nil) (matsugit-theme nil) args)
+      (insert "## Example\n\nmatsugit-views:\n  fake: [bad]\n")
+      (should-not (matsugit--read-audience))
+      (goto-char (point-min))
+      (insert "---\nmatsugit-views:\n  leads: [main]\n  external: [decision]\ntoc: true\n---\n")
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt offered &rest _)
+                   (should (equal offered '("leads" "external"))) "leads"))
+                ((symbol-function 'matsugit--source) (lambda () "/tmp/report.md"))
+                ((symbol-function 'make-temp-file) (lambda (&rest _) "/tmp/preview"))
+                ((symbol-function 'matsugit--run) (lambda (a _) (setq args a))))
+        (let ((current-prefix-arg '(4))) (call-interactively #'matsugit-preview-document))
+        (should (equal (member "--audience" args) '("--audience" "leads")))
+        (matsugit-preview-slides)
+        (should-not (member "--audience" args))))))
+
+(ert-deftest matsugit-view-export-is-explicit ()
+  (let (command)
+    (cl-letf (((symbol-function 'matsugit--run) (lambda (args) (setq command args)))
+              ((symbol-function 'matsugit--source) (lambda () "/tmp/news.md")))
+      (matsugit-export "pdf" "/tmp/summary.pdf" nil "document" "leads")
+      (should (equal (member "--audience" command) '("--audience" "leads"))))))
+
+(ert-deftest matsugit-live-check-does-not-save-an-open-draft ()
+  (with-temp-buffer
+    (setq buffer-file-name (expand-file-name "My note.md" temporary-file-directory))
+    (insert "Unsaved text")
+    (cl-letf (((symbol-function 'matsugit--run) #'identity)
+              ((symbol-function 'save-buffer) (lambda () (ert-fail "Unexpected save"))))
+      (should (equal (matsugit-check-live) (list "check-live" buffer-file-name)))
+      (should (buffer-modified-p)))))
+
 ;;; matsugit-tests.el ends here

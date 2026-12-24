@@ -20,20 +20,20 @@ def prepare(node):
         return node
     if 'blocks' in node:
         relationships.validate_targets(node)
-    node = deepcopy(node)
     names = set(classes(node))
     special = names & relationships.KINDS
     if special:
         if len(special) > 1 or names.intersection(LIMITS):
             raise ValueError('Use one evidence layout per block')
         kind = special.pop()
-        return getattr(relationships, kind)(node, prepare)
+        return getattr(relationships, kind)(deepcopy(node), prepare)
     if 'callout' in names:
         raise ValueError('Put saved callouts inside an annotated block, after its evidence block')
     found = names.intersection(LIMITS)
     if len(found) > 1:
         raise ValueError('Use one evidence layout per block')
     if found:
+        node = deepcopy(node)
         kind = found.pop()
         parts = []
         for block in node['c'][1]:
@@ -52,5 +52,6 @@ def prepare(node):
         node['c'][1] = [div(['ff-region'], body_headings(prepare(part))) for part in parts]
         return node
     if 'assertion' in names:
+        node = deepcopy(node)
         node['c'][0][1].append('ff-assertion')
     return {key: prepare(value) for key, value in node.items()}

@@ -94,7 +94,7 @@ def render(data, colours, width):
     spec['background'] = colours['background']
     config = spec.setdefault('config', {})
     defaults = {
-        'font': 'DejaVu Sans',
+        'font': 'DejaVu Sans, system-ui, sans-serif',
         'view': {'stroke': None},
         'axis': {'labelFontSize': 17, 'titleFontSize': 18, 'titleFontWeight': 500,
                  'labelColor': colours['ink'], 'titleColor': colours['ink'],

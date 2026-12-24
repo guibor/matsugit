@@ -1,5 +1,30 @@
 #+title: matsugit product requirements
 
+* Changed requirement: one draft, different audiences (2026-12-24)
+Write, Story and Read are activities, independent of Document and Slides.
+Click a title, cell or sentence in the preview to reach its exact words.
+Protect syntax and structural moves, keep each action undoable, and offer
+layout and split previews without silently changing the text. Check explicit
+measures, requirement states and chart dates conservatively and link to the
+evidence. Do not infer missing data or rewrite a statement.
+
+An optional chat proposal for selected text returns advice or alternatives,
+never a disk edit. Author approval is specific to the reviewed draft.
+Named views select and order explicit sections of one Markdown document.
+An invalid selection must stop a variant export, never export everything.
+Keep ordinary publishing separate. Preserve the local original and the
+shared page through an identifiable rename; reconcile colleagues' edits
+to that page without staging unrelated files or pushing on receipt.
+
+Make Find, links, comparison and inspection useful on both exported formats
+without covering the content. Show only verified changes and be clear about
+which revision was compared. Measure initial open, visible and confirmed
+edits, navigation and reopen separately. Use synthetic cases and include
+actual human first-use checks in the release checklist.
+Check the entire deck on request, including unvisited slides. Report
+inconsistent type without changing it. Check deployed HTML per format,
+independently of whether Git accepted a push or a build job succeeded.
+
 * Changed requirement: keep reader tools clear of content (2026-12-22)
 Find, Inspect and Back belong with navigation, never over the page heading
 or outline. Keep them keyboard accessible, labeled and available offline.

@@ -34,6 +34,13 @@ export function slideAgent({snapshot, enabled, save, read, path, sender, notice}
     if (!delivered && opened) remembered = {identity:identity(opened), from:target.from, prompt:prompt.value};
   });
   prompt.oninput = () => { $('slide-agent-request-panel').hidden = true; controls(); };
+  $('slide-agent-intent').onchange=event=>{
+    const instruction=event.target.value;
+    if (!instruction || prompt.readOnly) return;
+    prompt.value=instruction+(prompt.value.trim()?'\n'+prompt.value:'');
+    event.target.value='';
+    prompt.oninput(); prompt.focus();
+  };
   async function request() {
     let current = check();
     const localPath = await path();

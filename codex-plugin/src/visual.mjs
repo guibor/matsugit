@@ -3,7 +3,9 @@ import {Decoration, EditorView, ViewPlugin, WidgetType, keymap, showTooltip} fro
 import {formatProse, headingText, plainTyping} from './prose-edit.mjs';
 import {foldedRanges, syntaxTree, syntaxTreeAvailable} from '@codemirror/language';
 import {parser, GFM} from '@lezer/markdown';
-import {createElement, Bold, Italic, Link, Pencil, BookOpen, MessageSquarePlus, Sparkles, ExternalLink} from 'lucide';
+import {createElement, Bold, Italic, Link, Pencil, BookOpen, MessageSquarePlus, Sparkles, ExternalLink,
+  ChartNoAxesColumn, GripVertical, ArrowRightToLine, ArrowLeftToLine} from 'lucide';
+import {applyBlock, pasteTable, numberSeries, paragraphMove, moveToColumn} from './block-actions.mjs';
 import {structure} from './structure.mjs';
 import {columnGroups} from './column-targets.mjs';
 import {layoutControl, layoutEditAllowed} from './layout-edit.mjs';
@@ -326,23 +328,81 @@ export function visualExtensions(actions) {
     },
     provide:f=>EditorView.decorations.from(f,v=>v.decorations),
   });
+  let dragging=null, dropLine=null;
+  function clearDrop() {
+    dropLine?.classList.remove('ff-drop-target');
+    dropLine=null;
+  }
+  const blocks=EditorView.domEventHandlers({
+    paste(event,view) {
+      if (!view.state.field(field).enabled || !actions.enabled() || actions.isOrg() || !event.clipboardData) return false;
+      const edit=pasteTable(view.state,event.clipboardData.getData('text/plain'));
+      if (!edit) return false;
+      event.preventDefault();
+      return applyBlock(view,edit);
+    },
+    dragover(event,view) {
+      if (!dragging) return false;
+      event.preventDefault();clearDrop();
+      const at=view.posAtCoords({x:event.clientX,y:event.clientY});
+      const index=dragging.parts.findIndex(p=>at!=null && at>=p.from && at<p.end);
+      if (index>=0 && index!==dragging.index && view.state.doc===dragging.doc) {
+        dropLine=event.target.closest?.('.cm-line');
+        dropLine?.classList.add('ff-drop-target');
+        event.dataTransfer.dropEffect='move';
+      } else event.dataTransfer.dropEffect='none';
+      return true;
+    },
+    dragleave(){ clearDrop();return false; },
+    drop(event,view) {
+      if (!dragging) return false;
+      event.preventDefault();
+      const move=dragging;dragging=null;clearDrop();
+      const at=view.posAtCoords({x:event.clientX,y:event.clientY});
+      const index=move.parts.findIndex(p=>at!=null && at>=p.from && at<p.end);
+      if (actions.enabled() && view.state.doc===move.doc)
+        applyBlock(view,moveToColumn(move,index));
+      return true;
+    }
+  });
   const selectionTools = showTooltip.computeN([field, 'selection'], state => {
     const {from,to,empty} = state.selection.main;
     if (empty || actions.isOrg() || state.readOnly || state.selection.ranges.length !== 1 ||
         (state.field(field).enabled && editingNote(state))) return [];
     const selected = state.sliceDoc(from,to);
-    if (!selected.trim() || /[\n\[\]*`{}<>\\|]/.test(selected)) return [];
+    const series=state.field(field).enabled && numberSeries(state);
+    const move=state.field(field).enabled && model(state).columns.length && paragraphMove(state);
+    if (!selected.trim()) return [];
     const tree = syntaxTree(state), paragraph = tree.resolveInner(from,1);
-    if (paragraph.name !== 'Paragraph' || paragraph.to < to ||
-        tree.resolveInner(to,-1).from !== paragraph.from ||
-        /^\s*(?:---|[:#|])/.test(state.doc.lineAt(from).text) ||
-        (state.doc.line(1).text === '---' && from < (state.doc.toString().match(/^---\n[\s\S]*?\n(?:---|\.\.\.)(?:\n|$)/)?.[0].length || 0))) return [];
+    const phrase= !/[\n\[\]*`{}<>\\|]/.test(selected) && paragraph.name==='Paragraph' && paragraph.to>=to &&
+      tree.resolveInner(to,-1).from===paragraph.from && !/^\s*(?:---|[:#|])/.test(state.doc.lineAt(from).text) &&
+      from>=model(state).frontmatter;
+    const heading=headingLabel(state,state.doc.lineAt(from));
+    const headingSelection=heading && from>=heading.from && to<=heading.to;
+    if (!phrase && !series && !move && !headingSelection) return [];
     return [{pos:from,end:to,above:true,create:view => {
       const dom = document.createElement('div'); dom.className = 'selection-tools';
       dom.setAttribute('role','toolbar'); dom.setAttribute('aria-label','Selected text');
-      for (const [title, icon, mark, action] of [['Bold', Bold, '**'], ['Italic', Italic, '*'],
+      if (move) {
+        const grip=document.createElement('span');
+        grip.className='paragraph-grip';grip.draggable=true;grip.title='Drag paragraph to another column';
+        grip.append(createElement(GripVertical));
+        grip.ondragstart=event=>{
+          if (!actions.enabled() || view.state.doc!==move.doc) return event.preventDefault();
+          dragging=move; event.dataTransfer.effectAllowed='move';
+          event.dataTransfer.setData('application/x-matsugit-paragraph','move');
+        };
+        grip.ondragend=()=>{dragging=null;clearDrop();};
+        dom.append(grip);
+      }
+      const tools=phrase ? [['Bold', Bold, '**'], ['Italic', Italic, '*'],
         ['Link to web page', ExternalLink,null,'link'], ['Explain',BookOpen,null,'explain'],
-        ['Link to heading', Link, null], ['Comment',MessageSquarePlus,null,'comment'], ['Ask AI',Sparkles,null,'ask']]) {
+        ['Link to heading', Link, null], ['Comment',MessageSquarePlus,null,'comment']] : [];
+      if (phrase || headingSelection) tools.push(['Ask AI',Sparkles,null,'ask']);
+      if (series) tools.unshift(['Show as key numbers',ChartNoAxesColumn,null,'metrics']);
+      if (move) for (const side of [-1,1]) if (move.parts[move.index+side])
+        tools.unshift(['Move paragraph '+(side===1?'right':'left'),side===1?ArrowRightToLine:ArrowLeftToLine,null,side]);
+      for (const [title, icon, mark, action] of tools) {
         const button = document.createElement('button'); button.type='button'; button.title=title;
         if (mark) {
           const key = mark==='**'?'B':'I';
@@ -354,6 +414,8 @@ export function visualExtensions(actions) {
         button.onclick=()=>{
           if (!actions.enabled() || view.state.doc !== state.doc ||
               !view.state.selection.eq(state.selection)) return;
+          if (typeof action==='number') return applyBlock(view,moveToColumn(move,move.index+action));
+          if (action==='metrics') return actions.numbers(series);
           if (action) { actions.phrase?.(action,{from,to,label:selected}); return; }
           if (!mark) { actions.linkHeading?.({from,to,label:selected}); return; }
           formatProse(view,mark);
@@ -418,7 +480,7 @@ export function visualExtensions(actions) {
     event.preventDefault();
     view.dispatch({selection:{anchor:range.from,head:range.to}});view.focus();return true;
   }});
-  return [field, selectionTools, Prec.highest(pickText), Prec.highest(keymap.of(bindings)), EditorState.transactionFilter.of(tr => {
+  return [field, selectionTools, Prec.highest(blocks), Prec.highest(pickText), Prec.highest(keymap.of(bindings)), EditorState.transactionFilter.of(tr => {
     if (!tr.docChanged || !tr.startState.field(field).enabled || actions.isOrg()
         || tr.annotation(layoutControl) || !(tr.isUserEvent('input') || tr.isUserEvent('delete'))) return tr;
     if (plainTyping(tr)) return tr;

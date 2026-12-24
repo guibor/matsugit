@@ -1,7 +1,9 @@
 import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +24,72 @@ class PublicationTests(unittest.TestCase):
 
     def record(self, **kwargs):
         return p.record(self.source, dict(self.plan, **kwargs), self.sha)
+
+    def test_live_files_check_the_configured_site_only_by_explicit_request(self):
+        from matsugit.site_check import output_stamp, stamp_file
+        requests, responses = [], {}
+        class TestSite(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append((self.path, self.headers.get('Authorization'), self.headers.get('Cookie')))
+                status, body = responses.get(self.path, (404, b''))
+                self.send_response(status)
+                if status == 302:
+                    self.send_header('Location','/login')
+                self.send_header('Content-type','text/html; charset=utf-8')
+                self.send_header('Content-length',str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            def log_message(self, *args):
+                pass
+        site = HTTPServer(('127.0.0.1',0), TestSite)
+        self.addCleanup(site.server_close)
+        self.addCleanup(site.shutdown)
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        url = f'http://127.0.0.1:{site.server_port}/site'
+        path = 'topics/deck.md'
+        key = hashlib.sha256(path.encode()).hexdigest()
+        doc = self.root / 'result.html'
+        doc.write_bytes(b'<html><head><title>Example</title></head><body>Hello</body></html>')
+        stamp_file(doc, self.sha, key, 'document')
+        stamp_file(doc, self.sha, key, 'document')
+        self.assertEqual(doc.read_bytes().count(output_stamp(self.sha, key, 'document')), 1)
+        with self.assertRaises(ValueError):
+            stamp_file(doc, 'd'*40, key, 'document')
+        self.record(site_url=url, source_path=path, ci_layout='topics')
+        with patch('matsugit.targets.resolve', return_value={'site_url': url}):
+            self.assertEqual(p.status(self.source)['checkable_outputs'], ['document','slides'])
+            self.assertFalse(requests)
+            responses['/site/topics/deck.html'] = (200, doc.read_bytes())
+            result = p.live_files(self.source)
+            self.assertEqual(result['live_outputs'], dict(document='current',slides='missing'))
+            responses['/site/topics/deck-slides.html'] = (200, doc.read_bytes())
+            responses['/site/topics/deck.html'] = (302, b'')
+            result = p.live_files(self.source)
+            self.assertEqual(result['live_outputs'], dict(document='unverified',slides='different'))
+            self.assertEqual(len(requests),4)
+            self.assertFalse(any(auth or cookie or path=='/login' for path,auth,cookie in requests))
+            responses['/site/topics/deck.html'] = (200, doc.read_bytes() + b'changed')
+            responses['/site/topics/deck-slides.html'] = (200, b'<html>Sign in</html>')
+            before = p.saved(self.source)
+            p.store(self.source, dict(before,built_outputs={'document':hashlib.sha256(doc.read_bytes()).hexdigest()}))
+            result = p.live_files(self.source)
+            self.assertEqual(result['live_outputs'], dict(document='different',slides='unverified'))
+            self.assertNotIn('live_outputs', p.status(self.source))
+            responses['/site/topics/deck.html'] = (200, doc.read_bytes())
+            self.assertEqual(p.live_files(self.source)['live_outputs']['document'], 'current')
+        with patch('matsugit.targets.resolve', return_value={'site_url': url+'/other'}):
+            with self.assertRaises(Error):
+                p.live_files(self.source)
+        self.assertEqual(len(requests),8)
+
+    def test_an_override_in_a_document_does_not_grant_a_network_destination(self):
+        self.record(site_url='https://pages.example.invalid', source_path='topics/test.md',
+                    ci_layout='topics', slides_url='https://other.invalid/slides.html',
+                    document_url='https://pages.example.invalid/other-path/')
+        with patch('matsugit.targets.resolve', return_value={'site_url':'https://pages.example.invalid'}):
+            self.assertFalse(p.status(self.source)['checkable_outputs'])
+            with self.assertRaises(Error):
+                p.live_files(self.source)
 
     def test_receipt_is_private_and_local_read_never_calls_provider(self):
         with patch.object(p, 'api', side_effect=AssertionError('No network')):

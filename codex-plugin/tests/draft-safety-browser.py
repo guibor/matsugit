@@ -28,8 +28,29 @@ try:
         # An initial file read must never be an undoable insertion of the whole file.
         assert frame.locator('#undo').is_disabled(), 'Undo offered for the initial file read'
         assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')==original
+        # A user typing in Formatted never replaces every hidden block in the
+        # file. Exercise an actual keystroke, then test wholesale edits in raw.
+        def draft_text():
+            return frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')
+        frame.locator('[data-editor="visual"]').click()
+        frame.evaluate("""()=>{
+          const e=matsugitWorkspace.editor, pos=e.state.doc.toString().indexOf("Review **");
+          if(pos<0) throw Error("Missing prose fixture");
+          e.dispatch({selection:{anchor:pos},scrollIntoView:true});e.focus();
+        }""")
+        page.keyboard.type('A')
+        typed=original.replace('Review **','AReview **',1)
+        assert draft_text()==typed
+        frame.evaluate('registeredTools.matsugit_replace_source.execute({revision:matsugitWorkspace.state.revision,text:matsugitWorkspace.editor.state.doc.toString()+"Agent."})')
+        assert draft_text()==typed+'Agent.'
+        frame.locator('#undo').click()
+        assert draft_text()==typed and Path(ready['source']).read_text()==original
+        frame.locator('#undo').click()
+        assert draft_text()==original and Path(ready['source']).read_text()==original
+        frame.locator('[data-editor="raw"]').click()
         draft=original+'\nLocal draft\n'
         frame.evaluate('(s)=>matsugitWorkspace.editor.dispatch({changes:{from:0,to:matsugitWorkspace.editor.state.doc.length,insert:s},userEvent:"input.type"})',draft)
+        assert draft_text()==draft
         frame.evaluate('registeredTools.matsugit_replace_source.execute({revision:matsugitWorkspace.state.revision,text:matsugitWorkspace.editor.state.doc.toString()+"\\nAgent workspace patch\\n"})')
         frame.locator('#undo').click()
         assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()')==draft, 'Agent patch joined the local typing undo group'

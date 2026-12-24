@@ -18,8 +18,15 @@ def main(argv=None):
     sync.add_argument('--check', action='store_true', help='Fetch and report only; leave working files untouched')
     sync.add_argument('--yes', action='store_true', help='Confirm fast-forward of a clean checkout')
     sync.add_argument('--json', action='store_true')
+    sync.add_argument('--binding', action='store_true', help='Show the saved copy destination without contacting a remote')
+    sync.add_argument('--review', help='Apply only this exact reviewed copy fingerprint')
+    sync.add_argument('--copy-only', action='store_true', help='Never fall back to a local notes repository')
+    sync.add_argument('--resolution-stdin', action='store_true', help='Read an explicitly reviewed resolution from standard input')
     incoming = commands.add_parser('document-update', help='Check for incoming edits to a shared file; never pull or push')
     incoming.add_argument('source', type=Path)
+    live = commands.add_parser('check-live', help='Compare each file on a configured Pages site with the last sent revision')
+    live.add_argument('source', type=Path)
+    live.add_argument('--json', action='store_true')
     adopt = commands.add_parser('adopt', help='Move exact source/assets into a checkout and leave local symlinks; no commit/push')
     adopt.add_argument('source', type=Path)
     adopt.add_argument('--repo', required=True, type=Path)
@@ -47,6 +54,7 @@ def main(argv=None):
     export.add_argument('source', type=Path)
     export.add_argument('--format', choices=['html', 'zip', 'pptx', 'pdf'], required=True)
     export.add_argument('--view', choices=['document', 'slides'], default='slides', help='Content for HTML/PDF (default: slides); ZIP contains both')
+    export.add_argument('--audience', help='Export only the ordered sections in this named Markdown view')
     export.add_argument('--output', type=Path)
     export.add_argument('--sync-folder', action='store_true')
     export.add_argument('--replace', action='store_true', help='Explicitly replace an existing export, including external edits')
@@ -112,6 +120,7 @@ def main(argv=None):
         if name == "render":
             p.add_argument("--output", required=True, type=Path)
             p.add_argument('--only', choices=['document', 'slides'], help='Build only the requested view of the source')
+            p.add_argument('--audience', help='Render only the ordered sections in this named Markdown view')
         elif name == "publish":
             p.add_argument("--yes", action="store_true", help="Confirm committing and pushing rendered artifacts")
             p.add_argument("--deploy", action="store_true", help="Also request the explicitly installed Pages workflow")
@@ -144,11 +153,47 @@ def main(argv=None):
                 adopt.apply(data)
             print(json.dumps(data, indent=2))
             return 0
+        if args.command == 'check-live':
+            from .publication import live_files
+            data = live_files(args.source)
+            if args.json:
+                print(json.dumps(data))
+            else:
+                print('Last sent revision: ' + data['revision'][:12])
+                labels = {'current':'Live at this revision', 'different':'Different file on the site',
+                          'missing':'Not found on the site', 'unverified':'Could not verify without signing in'}
+                for kind, state in data['live_outputs'].items():
+                    print(kind.capitalize() + ': ' + labels[state])
+            return 0 if all(v == 'current' for v in data['live_outputs'].values()) else 1
         if args.command == 'document-update':
             from .git_sync import document_update
             print('incoming' if document_update(args.source) else 'none')
             return 0
         if args.command == 'sync':
+            from . import published_sync
+            if args.binding:
+                from .publication import saved
+                prior = saved(args.source)
+                print(prior['source_path'] if prior.get('snapshot') else '')
+                return 0
+            copy = published_sync.review(args.source)
+            if args.resolution_stdin and not (args.review and args.yes and not args.check):
+                raise Error('A manual resolution needs --review and --yes')
+            if copy:
+                if args.json and args.check and copy['status'] == 'updates-available':
+                    copy['passages'] = published_sync.passages(copy)
+                    copy['diff'] = published_sync.diff(copy)
+                if args.yes and not args.check and copy['status'] == 'updates-available':
+                    resolved = sys.stdin.buffer.read(2 * 1024 * 1024 + 1).decode('utf-8') if args.resolution_stdin else None
+                    copy = published_sync.apply(args.source, expected=args.review or copy['fingerprint'], text=resolved)
+                elif args.review:
+                    raise Error('This review is out of date. Check again.')
+                print(json.dumps(copy) if args.json else copy['status'] + ': ' + copy['relative'] +
+                      ('\n' + published_sync.diff(copy) + '\nUse --yes to combine independent changes. Nothing is pushed.'
+                       if copy.get('incoming') is not None else ''))
+                return 0
+            if args.review or args.copy_only:
+                raise Error('The publishing binding is missing; the local repository was not synced.')
             from .git_sync import sync
             data = sync(args.source, check=args.check or not args.yes, confirmed=args.yes)
             print(json.dumps(data, indent=2) if args.json else

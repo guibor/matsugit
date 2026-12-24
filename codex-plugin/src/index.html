@@ -36,14 +36,14 @@
   </header>
   <nav aria-label="Workspace views">
     <div class="view-choices">
-      <div class="segmented" role="group" aria-label="Layout">
-        <button data-layout="source" aria-pressed="false" title="Write and edit the content">Write</button>
+      <div class="segmented" role="group" aria-label="Workspace mode">
+        <button data-layout="source" aria-pressed="true" title="Write and edit the content">Write</button>
         <button data-layout="story" aria-pressed="false" title="Arrange slide titles and claims">Story</button>
-        <button data-layout="render" aria-pressed="false" title="See the result only">Preview</button>
+        <button data-layout="render" aria-pressed="false" title="Read the full preview">Read</button>
       </div>
       <button id="split-view" data-layout="split" aria-label="Side by side" aria-pressed="true" title="Show editor and preview together"></button>
     </div>
-    <div class="segmented" aria-label="Preview format">
+    <div class="segmented" role="group" aria-label="Preview format">
       <button data-format="document" aria-pressed="true" title="Preview as a reading document">Document</button>
       <button data-format="slides" aria-pressed="false" title="Preview as slides">Slides</button>
     </div>
@@ -62,6 +62,8 @@
   <div id="recovery-banner" hidden><span id="recovery-message"></span><button id="restore-draft">Restore draft</button><button id="dismiss-recovery">Not now</button></div>
   <section id="check-panel" aria-label="Slide check" hidden>
     <div class="check-heading"><strong>Check</strong><span id="check-summary"></span><button id="check-close" title="Close check" aria-label="Close check"></button></div>
+    <button type="button" id="check-slides" hidden>Check all slides</button>
+    <small id="check-slides-status" role="status"></small>
     <ol id="check-list"></ol>
     <button type="button" id="compare-layouts">Compare layouts</button>
     <p id="check-feedback" role="status" aria-live="polite"></p>
@@ -104,6 +106,7 @@
           </div>
           <button id="story-selection" type="button" title="Choose slides to present" aria-label="Choose slides to present" aria-haspopup="dialog"><span id="story-count"></span></button>
           <button id="story-agent" title="Review the whole outline with AI">Edit story with AI</button>
+          <button id="audience-story" title="Choose sections for an audience" aria-haspopup="dialog">Views</button>
           <div id="story-size" class="segmented" role="group" aria-label="Walkthrough size" hidden>
             <button data-story-size="large" aria-pressed="true" title="Large slides" aria-label="Large slides"></button>
             <button data-story-size="compact" aria-pressed="false" title="Compact slides" aria-label="Compact slides"></button>
@@ -174,7 +177,8 @@
   <ol id="share-steps" aria-label="What sharing does" hidden></ol>
   <p id="share-detail"></p>
   <label id="share-destination-row" hidden>Project<select id="share-destination"></select></label>
-  <ul id="share-links" aria-label="Open the shared deck" hidden></ul>
+  <ul id="share-links" aria-label="Open the shared deck" aria-live="polite" hidden></ul>
+  <button id="share-check-files" type="button" hidden>Check live files</button>
   <p id="share-link-row" hidden><a id="share-link" target="_blank" rel="noopener noreferrer"></a><button id="share-copy" type="button"></button></p>
   <div class="share-actions"><button id="share-go" class="delivery-primary" hidden></button><button id="share-later" type="button" hidden>Not now</button></div>
   <p id="share-copy-status" role="status" aria-live="polite"></p>
@@ -220,6 +224,30 @@
     <button type="button" id="story-browse-types">Choose a slide type...</button>
   </form>
 </dialog>
+<dialog id="text-agent-dialog" class="delivery-dialog" aria-labelledby="text-agent-title">
+  <div class="recovery-heading"><h2 id="text-agent-title">Ask about selection</h2><button id="text-agent-close" aria-label="Close" title="Close"></button></div>
+  <blockquote id="text-agent-selection"></blockquote>
+  <label>Action <select id="text-agent-intent"></select></label>
+  <textarea id="text-agent-prompt" rows="2" maxlength="2400" aria-label="Instructions" placeholder="Optional instructions"></textarea>
+  <div class="slide-agent-actions">
+    <button id="text-agent-copy" title="Copy request" aria-label="Copy request"></button>
+    <button id="text-agent-send" class="delivery-primary">Ask for suggestions</button>
+  </div>
+  <textarea id="text-agent-request" aria-label="Request to copy" rows="4" readonly hidden></textarea>
+  <div id="text-agent-response" hidden>
+    <button id="text-agent-check">Review suggestions</button>
+    <button id="text-agent-new">New request</button>
+    <details><summary>Paste response from chat</summary><textarea id="text-agent-json" aria-label="Response" rows="3" maxlength="10000"></textarea><button id="text-agent-preview">Review</button></details>
+  </div>
+  <div id="text-agent-review" hidden>
+    <p id="text-agent-reason"></p>
+    <div id="text-agent-options"></div>
+    <button id="text-agent-compare">Compare versions</button>
+    <button id="text-agent-reject">Reject</button>
+    <button id="text-agent-apply" class="delivery-primary">Apply to draft</button>
+  </div>
+  <p id="text-agent-status" role="status"></p>
+</dialog>
 <dialog id="story-agent-dialog" class="delivery-dialog" aria-labelledby="story-agent-title">
   <div class="recovery-heading"><h2 id="story-agent-title">Edit story with AI</h2><button id="story-agent-close" aria-label="Close" title="Close"></button></div>
   <p id="story-agent-context"></p>
@@ -243,6 +271,14 @@
   <form id="slide-agent-form">
     <div class="recovery-heading"><h2 id="slide-agent-title"><span id="slide-agent-icon"></span>Edit slide with AI</h2><button type="button" id="slide-agent-close" title="Close" aria-label="Close"></button></div>
     <p id="slide-agent-context"></p>
+    <label>Starting point <select id="slide-agent-intent">
+      <option value="">Custom instructions</option>
+      <option value="Tighten this slide without changing facts, sources or qualifications. Keep the layout.">Shorten</option>
+      <option value="Clarify the claim and make the evidence easy to scan. Preserve the numbers and sources.">Make clearer</option>
+      <option value="Compare two appropriate existing layouts. Discuss the tradeoffs before changing anything.">Compare layouts</option>
+      <option value="Check the claim against the evidence. Flag missing evidence without inventing facts. Do not edit the file.">Challenge the claim</option>
+      <option value="Suggest a diagram for this slide using the existing facts and supported grammar. Do not edit without approval.">Suggest a diagram</option>
+    </select></label>
     <label>Instructions<textarea id="slide-agent-prompt" rows="4" maxlength="8000" required></textarea></label>
     <details id="slide-agent-source-panel"><summary>Slide source</summary><pre id="slide-agent-source"></pre></details>
     <div id="slide-agent-request-panel" hidden><label>Request<textarea id="slide-agent-request" readonly rows="6"></textarea></label></div>
@@ -279,7 +315,7 @@
   <section id="merge-conflict">
     <details><summary id="merge-line">Common base</summary><textarea id="merge-base" aria-label="Common base" readonly></textarea></details>
     <div class="merge-versions"><label><span id="merge-local-label">Your draft</span><textarea id="merge-local" readonly></textarea></label><label><span id="merge-incoming-label">Saved file (changed elsewhere)</span><textarea id="merge-incoming" readonly></textarea></label></div>
-    <div class="merge-choices"><button id="merge-mine">Keep my edit</button><button id="merge-file">Keep file edit</button><button id="merge-both">Keep both</button></div>
+    <div class="merge-choices"><button id="merge-mine">Keep my edit</button><button id="merge-file">Keep file edit</button><button id="merge-both">Keep both</button><button id="merge-all" hidden>Accept all remaining</button></div>
     <label>Result for this passage<textarea id="merge-result"></textarea></label>
   </section>
   <details id="merge-preview"><summary>Full resulting document</summary><textarea id="merge-complete" aria-label="Merged document" readonly></textarea></details>
@@ -317,8 +353,21 @@
   <div class="incoming-actions"><a id="publication-pipeline" target="_blank" rel="noopener noreferrer" hidden>Pipeline</a><a id="publication-site" target="_blank" rel="noopener noreferrer" hidden>Site</a><button id="publication-check" title="Check provider status" aria-label="Check provider status"></button></div>
   <p id="publication-progress" role="status"></p>
 </dialog>
+<dialog id="audience-dialog" class="delivery-dialog" aria-labelledby="audience-title">
+  <div class="recovery-heading"><h2 id="audience-title">Audience views</h2><button id="audience-close" aria-label="Close" title="Close"></button></div>
+  <div class="audience-fields"><select id="audience-menu" aria-label="View"></select><input id="audience-name" aria-label="View name" maxlength="40" placeholder="View name"></div>
+  <ol id="audience-sections"></ol>
+  <p id="audience-status" role="status"></p>
+  <div class="slide-agent-actions">
+    <button id="audience-remove" title="Remove view" aria-label="Remove view"></button>
+    <button id="audience-peek">Preview</button>
+    <button id="audience-apply" class="delivery-primary">Apply to draft</button>
+  </div>
+</dialog>
 <dialog id="export-dialog" class="delivery-dialog" aria-labelledby="export-title">
   <div class="recovery-heading"><h2 id="export-title">Export</h2><button id="close-export" title="Close" aria-label="Close"></button></div>
+  <div id="audience-export" class="audience-fields"><label>View<select id="export-audience"></select></label><button id="audience-edit" title="Manage audience views" aria-label="Manage audience views" aria-haspopup="dialog"></button></div>
+  <details id="audience-summary" hidden><summary id="audience-included"></summary><ol id="audience-review"></ol></details>
   <label>Format<select id="export-format"><option value="source">Source</option><option value="pdf-document">Document PDF</option><option value="html-document">Document HTML</option><option value="pptx">PowerPoint (editable)</option><option value="pdf">PDF slides</option><option value="html">Slide HTML</option><option value="zip">ZIP: document, slides and source</option></select></label>
   <label>Destination<select id="export-destination"><option value="download">Download to this device</option><option id="local-destination" value="local" hidden>Save on server</option><option id="sync-destination" value="sync" disabled>Synced folder (not configured)</option></select></label>
   <small id="export-folder"></small>

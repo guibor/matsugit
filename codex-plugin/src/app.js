@@ -20,12 +20,13 @@ import {slideRail} from './slide-rail.mjs';
 import {textChanges, savedEditHistory, planExternalEdit, wholeFileReview} from './external-edits.mjs';
 import {incomingTransition} from './incoming-transition.mjs';
 import {checkPanel} from './check-panel.mjs';
+import {consistency, scanDeck} from './deck-check.mjs';
 import {rendererFinding, setupProblem} from './check.mjs';
 import {createElement, SlidersHorizontal, Ellipsis, FileText, FolderOpen, Save, Download, Undo2, Redo2, RefreshCw, PanelsTopLeft, Columns2, Rows2, Settings2, Plus, History, RotateCcw, Trash2, X, Braces, Presentation, ChevronLeft, ChevronRight, ArrowLeft, Minimize2, Maximize2, Copy, Table2, Check, LoaderCircle, GitCompareArrows, Pencil} from 'lucide';
-import {previewHtml, patchedHtml} from './preview.js';
-import {phraseAction, compareLayouts, editRenderedSlide, editRenderedText} from './reading-tools.mjs';
+import {previewHtml, previewBuffer} from './preview.js';
+import {phraseAction, compareLayouts, editRenderedSlide, editRenderedText, numberEditor} from './reading-tools.mjs';
 import {designTip} from './layout-ranking.mjs';
-import {previewTextRange, textEcho} from './preview-text.mjs';
+import {previewOrigins, mappedRange, textEcho} from './preview-text.mjs';
 import {slidePeek, compareVersions} from './slide-peek.mjs';
 import {structure, headingTargets} from './structure.mjs';
 import {presentationHeadings} from './section-actions.mjs';
@@ -50,6 +51,8 @@ import {storyView} from './story.mjs';
 import {slideAgent} from './slide-agent.mjs';
 import {storyAgent} from './story-agent.mjs';
 import {slideAgentSender} from './slide-agent-request.mjs';
+import {textAgent} from './text-agent.mjs';
+import {audiencePicker} from './audience-picker.mjs';
 import {fileDownloads} from './download.mjs';
 import {setupCheck} from './setup-check.mjs';
 import {historyPanel} from './history-panel.mjs';
@@ -80,7 +83,7 @@ let presentation = null;
 let tables;
 let story;
 let check;
-let fitBase = null, fitFindings = new Map();
+let fitBase = null, fitFindings = new Map(), typeTips = new Map(), activeScan;
 let rail;
 let publication;
 let refreshRequested = false, refreshFrame, copying = false, feedbackTimer;
@@ -180,8 +183,9 @@ const editor = new EditorView({parent: $('editor'), extensions: [draftSearch, se
     reference:(from,to)=>layouts.open({from,to})}),
   visualExtensions({isOrg:()=>state.name.toLowerCase().endsWith('.org'), enabled:()=>!demo&&!state.loading, onError:notice,
     protected:message=>formatTools.protect(message),
+    numbers:series=>numberEditor({editor,series,enabled:editing}),
     linkHeading:range=>layouts.open(range),
-    phrase:(action,range)=>phraseAction({editor,action,range,enabled:editing,notice,
+    phrase:(action,range)=>action==='ask'?askSelection(range):phraseAction({editor,action,range,enabled:editing,notice,
       ask:(node,prompt)=>agentSlide.open(node,prompt)}),
     open:(range,placement)=>tables.open(range,null,placement),preview:source=>tables.preview(source),detach:root=>tables.detach(root)}),
   keymap.of([{key:'Alt-.',run:()=>{tables.atSelection();return true;}}]),
@@ -334,6 +338,13 @@ function showSource(from) {
 }
 const isOrg = () => state.name.toLowerCase().endsWith('.org');
 const editing = () => !demo && !state.loading && !state.merging && !state.saving && !tables.pending();
+const audiences=audiencePicker({editor,isOrg,notice,format:()=>state.format,
+  enabled:()=>editing() && !isOrg() && !state.delivering && !state.incomingReady && !state.conflict,
+  preview:options=>peek.open({label:options.audience},options)});
+const askSelection=textAgent({editor,call,notice,sender:()=>slideAgentSender(app,extensions),
+  compare:options=>compareSnapshots({...options,format:state.format}),
+  identity:()=>JSON.stringify([loadSequence,state.session,state.etag,state.revision]),
+  enabled:()=>editing() && !state.delivering && !state.incomingReady && !state.conflict && !state.externalPending});
 rail = slideRail({root: $('slide-rail'), text, isOrg,
   position: () => editor.state.selection.main.head,
   jump: from => {
@@ -344,6 +355,7 @@ rail = slideRail({root: $('slide-rail'), text, isOrg,
     if (state.layout !== 'render') editor.focus();
   }});
 check = checkPanel({editor, isOrg, enabled: editing, format: () => state.format, renderError: () => state.renderError,
+  previewSplit:(node,draft)=>peek.open({...node,label:'Proposed split: '+node.label},{draft}),
   compare:from=>compareLayouts({editor,from,enabled:editing,notice,
     html:state.revisions.slides===state.revision ? state.rendered?.slides : null}),
   renderedFindings: () => state.revisions.slides === state.revision && fitBase === state.bases.slides ? [...fitFindings.values()] : [],
@@ -396,6 +408,7 @@ function changeEditorMode(mode) {
   refreshSpacing(); scheduleRecovery();
 }
 function refreshSpacing() {
+  $('audience-story').hidden=demo||isOrg();
   const visual=state.editorMode==='visual' && !isOrg();
   if (visual || state.format==='slides') sourceOutline();
   formatTools.refresh(visual ? outline : null);
@@ -463,6 +476,11 @@ const connectedCall = sessionConnection({request:rawCall,
   }});
 async function call(name, args) { return connectedCall(name, args); }
 function refreshControls(typing = false, proseOnly = false) {
+  if (!activeScan && fitBase !== null &&
+      (state.revisions.slides !== state.revision || state.bases.slides !== fitBase)) {
+    fitBase = null; fitFindings.clear(); typeTips.clear();
+    $('check-slides-status').textContent = '';
+  }
   paintPreviewFreshness();
   $('browser-open').disabled = !!demo || !state.path || !state.etag || state.loading || state.saving || state.merging;
   story?.refresh();
@@ -544,13 +562,18 @@ function followSource(explicit = false) {
 function changeLayout(layout) {
   if (layout !== 'story') story?.finish();
   state.layout = layout;
+  const writing = layout === 'source' || layout === 'split';
+  $('app').dataset.mode = writing ? 'write' : layout === 'story' ? 'story' : 'read';
   $('workspace').dataset.layout = layout;
   $('workspace').dataset.storyPreview = String(state.storyPreview);
   $('app').dataset.storyFocused = String(layout === 'story' && !state.storyPreview);
   $('story-pane').hidden = layout !== 'story';
   $('story-preview').checked = !!state.storyPreview;
   story?.refresh();
-  for (const button of document.querySelectorAll('button[data-layout]')) button.setAttribute('aria-pressed', String(button.dataset.layout === layout));
+  for (const button of document.querySelectorAll('button[data-layout]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.layout === 'source' ? writing : button.dataset.layout === layout));
+    if (button.dataset.layout === 'source') button.title = layout === 'split' ? 'Write without the preview' : 'Write and edit the content';
+  }
   $('split-view').title = layout === 'split' ? 'Hide preview and keep writing' : 'Show editor and preview together';
   editor.requestMeasure(); updateModelContext();
   scheduleRecovery();
@@ -576,11 +599,17 @@ function finishRefreshFrame() {
   else if (frameOverdue) actionFeedback('refresh', 'error', 'Preview did not open');
   else actionFeedback('refresh', '');
 }
-let echo;
+let echo, origins, buffer;
+function hasPreview(format=state.format) {
+  return !!state.rendered && Object.hasOwn(state.rendered,format);
+}
+function indexPreview(parsed) {
+  origins = !demo && !isOrg() ? previewOrigins(parsed) : undefined;
+}
 function postEcho() {
   if (!displayedBase) return;
   $('preview').contentWindow?.postMessage({matsugitPreview:previewToken,base:displayedBase,
-    echo:echo ? {original:echo.original,value:echo.value} : null},'*');
+    echo:echo ? {original:echo.original,value:echo.value,slots:echo.slots} : null},'*');
 }
 function echoTyping(update) {
   // A frame can already be visible while its ready event is in transit.
@@ -589,7 +618,7 @@ function echoTyping(update) {
   const canEcho = update && base && previewToken && previewVisible() && !presentation && !demo && !isOrg() &&
     $('auto').checked && !state.conflict && !state.incomingReady &&
     (state.renderedRevision===state.revision || (echo?.base===base && echo.token===previewToken));
-  const next = canEcho && textEcho(update,echo);
+  const next = canEcho && textEcho(update,echo,origins);
   if (!next && !echo) return;
   echo = next ? {...next,base,token:previewToken} : undefined;
   if (base===displayedBase) postEcho();
@@ -614,7 +643,7 @@ function offerPreviewEdit(target) {
     !state.conflict && !state.incomingReady && !state.delivering && previewVisible() &&
     previewCurrent() && target.base === displayedBase;
   if (!enabled() || ![target.left,target.top,target.bottom].every(Number.isFinite)) return;
-  const range = previewTextRange(text(),target.text);
+  const range = mappedRange(editor.state.doc,origins?.bySlot.get(target.id),target.text);
   if (!range) return;
   const frame = $('preview');
   const top = frame.offsetTop + Math.max(0, target.top);
@@ -628,6 +657,7 @@ function offerPreviewEdit(target) {
     hidePencil();
     if (enabled()) editRenderedText({editor,range,enabled,rect});
   };
+  if (target.open===true && ['Table cell','Heading'].includes(range.role) && !document.querySelector('dialog[open]')) previewPencil.click();
 }
 previewPencil.onpointerenter = () => clearTimeout(pencilTimer);
 previewPencil.onpointerleave = hidePencil;
@@ -636,7 +666,7 @@ function paintPreviewFreshness() {
   if (echo && (echo.token!==previewToken || echo.base!==state.bases[state.format] || !$('auto').checked || state.conflict || state.incomingReady ||
       (!state.rendering && (state.renderError || state.setupIssue)))) echoTyping();
   if (!previewCurrent()) hidePencil();
-  const banner=$('preview-stale'), show=!demo && !!state.rendered?.[state.format] && !previewCurrent();
+  const banner=$('preview-stale'), show=!demo && hasPreview() && !previewCurrent();
   banner.hidden=!show;
   if (!show) return;
   const failed=!state.rendering && (state.renderError || state.setupIssue);
@@ -648,7 +678,7 @@ function paintPreviewFreshness() {
   $('preview-update').hidden=!(paused || failed || frameOverdue);
 }
 function showPreview(rebuild = false) {
-  if (!state.rendered?.[state.format]) return;
+  if (!hasPreview()) return;
   if (refreshFrame) actionFeedback('refresh', '');
   const frame = $('preview');
   // A separate opaque-origin frame runs Reveal/Mermaid, never the editor's bridge.
@@ -666,13 +696,13 @@ function showPreview(rebuild = false) {
     const targets=headingTargets(sourceOutline(),editor.state.selection.main.head);
     if (targets.length) position={...position,editTargets:targets};
   }
-  previewUrl = URL.createObjectURL(new Blob([previewHtml(state.rendered[state.format], state.format, position, previewToken, state.bases[state.format])], {type: 'text/html'}));
+  previewUrl = URL.createObjectURL(new Blob([previewHtml(state.rendered[state.format], state.format, position, previewToken, state.bases[state.format],indexPreview)], {type: 'text/html'}));
   frame.src = previewUrl + (position.editTargets ? '' : position.hash);
   frame.title = state.format === 'slides' ? 'Slide preview' : 'Document preview';
   $('empty').hidden = true;
 }
 function changeFormat(format) {
-  if (format === state.format && state.rendered?.[format]) return;
+  if (format === state.format && hasPreview(format)) return;
   if (format !== state.format) {
     // A failed slide render says nothing about a cached or pending document.
     if (noticeMessage === state.renderNotice) noticeMessage = '';
@@ -685,7 +715,7 @@ function changeFormat(format) {
   paintNotice();
   state.renderedRevision = state.revisions[format] ?? -1;
   for (const button of document.querySelectorAll('[data-format]')) button.setAttribute('aria-pressed', String(button.dataset.format === format));
-  if (state.rendered?.[format]) showPreview();
+  if (hasPreview(format)) showPreview();
   else {
     $('preview').src = 'about:blank';
     $('empty-label').textContent = format==='slides' ? 'Preparing slides' : 'Preparing document';
@@ -745,20 +775,18 @@ document.addEventListener('keydown', event => {
 for (const button of document.querySelectorAll('button[data-layout]')) button.onclick = () =>
   changeLayout(button.dataset.layout === 'split' && state.layout === 'split' ? 'source' : button.dataset.layout);
 for (const button of document.querySelectorAll('button[data-format]')) button.onclick = () => changeFormat(button.dataset.format);
-window.addEventListener('message', event => {
-  if (event.source !== $('preview').contentWindow || event.data?.matsugitPreview !== previewToken) return;
-  if (Object.hasOwn(event.data,'previewText')) { offerPreviewEdit(event.data.previewText); return; }
-  if (event.data.videoBrowser === true) { confirmBrowser(); return; }
-  const fit = event.data.matsugitFit;
-  if (fit && state.format === 'slides' && fit.base === state.bases.slides && state.revisions.slides === state.revision) {
-    if (fitBase !== fit.base) { fitBase = fit.base; fitFindings = new Map(); }
+function recordFit(fit,sourceSlide) {
+    if (fitBase !== fit.base) {
+      fitBase = fit.base; fitFindings = new Map(); typeTips = new Map();
+      $('check-slides-status').textContent='';
+    }
     const matches = sourceOutline().filter(h => h.key === fit.heading?.key);
     const heading = matches[fit.heading?.occurrence || 0] || matches[0];
     const from = heading?.from ?? 0;
-    const sourceSlide = structure(text(), isOrg()).headings.filter(h => h.level === 2);
     const number = sourceSlide.findIndex(h => h.from === from) + 1;
     if (fit.overflow || fit.overlap || fit.broken) fitFindings.set(fit.id, {
       code:'rendered-fit', severity:'problem', slide:number || null,
+      splittable:fit.overflow && !fit.broken && !!number,
       title:fit.title, from, line:editor.state.doc.lineAt(from).number,
       message:fit.broken ? 'An image failed to load.' : fit.overflow ? "Content doesn't fit." : 'Slide content overlaps.',
       how:fit.broken ? 'Check the image file and its path before sharing.' : 'Shorten the content or choose a manual slide break. Nothing has been changed; exporting now may retain this layout problem.',
@@ -768,12 +796,55 @@ window.addEventListener('message', event => {
       title:fit.title, from, line:editor.state.doc.lineAt(from).number,
       message:'Check exhibit readability.', how:fit.readingIssue,
     });
+    else if (number && typeTips.has(fit.id)) fitFindings.set(fit.id, {
+      code:'rendered-fit', severity:'tip', slide:number, title:fit.title, from,
+      line:editor.state.doc.lineAt(from).number, splittable:true,
+      message:'Text is smaller than on similar slides.', how:typeTips.get(fit.id),
+    });
     else if (number && designTip(fit.design)) fitFindings.set(fit.id, {
       code:'rendered-fit', severity:'tip', slide:number,
       title:fit.title, from, line:editor.state.doc.lineAt(from).number,
       message:'Review slide spacing.', how:designTip(fit.design),
     });
     else fitFindings.delete(fit.id);
+}
+const slideHeadings=()=>structure(text(), isOrg()).headings.filter(h=>h.level===2);
+$('check-slides').onclick=async()=>{
+  const button=$('check-slides'), status=$('check-slides-status');
+  if(activeScan) {
+    activeScan=null;button.textContent='Check all slides';status.textContent='Check cancelled.';return;
+  }
+  if (state.format!=='slides' || !hasPreview('slides') || state.revisions.slides!==state.revision || state.rendering) {
+    status.textContent='Refresh the slide preview first.';return;
+  }
+  const token=activeScan={}, base=state.bases.slides, owner=loadSequence;
+  const current=()=>token===activeScan && loadSequence===owner && !$('check-panel').hidden &&
+    state.format==='slides' && state.bases.slides===base && state.revisions.slides===state.revision;
+  button.textContent='Cancel check'; status.textContent='Measuring slides...';
+  try {
+    const {reports,total}=await scanDeck(state.rendered.slides,current,(done,n)=>{
+      status.textContent='Checking slide '+done+' of '+n+'...';
+    });
+    if(!current()) return;
+    const headings=slideHeadings();
+    fitBase=base; typeTips=consistency(reports);
+    for(const fit of reports) recordFit({...fit,base},headings);
+    status.textContent='Measured '+reports.length+' of '+total+' slides.'+
+      (reports.length<total?' Some content was not ready.':'');
+    check.refresh();
+  } catch(error) {
+    if(token===activeScan) status.textContent=error.message;
+  } finally {
+    if(token===activeScan) {activeScan=null; button.textContent='Check all slides';}
+  }
+};
+window.addEventListener('message', event => {
+  if (event.source !== $('preview').contentWindow || event.data?.matsugitPreview !== previewToken) return;
+  if (Object.hasOwn(event.data,'previewText')) { offerPreviewEdit(event.data.previewText); return; }
+  if (event.data.videoBrowser === true) { confirmBrowser(); return; }
+  const fit = event.data.matsugitFit;
+  if (fit && state.format === 'slides' && fit.base === state.bases.slides && state.revisions.slides === state.revision) {
+    recordFit(fit,slideHeadings());
     check.refresh();
   }
   if (event.data.presentExit) { exitPresentation(); return; }
@@ -851,7 +922,7 @@ window.addEventListener('message', event => {
 function scheduleRender() {
   clearTimeout(debounce);
   if (!demo && previewVisible() && $('auto').checked)
-    debounce = setTimeout(() => render(false), state.bases[state.format] ? 130 : 450);
+    debounce = setTimeout(() => render(false), state.bases[state.format] ? 75 : 350);
 }
 async function render(manual = true) {
   if (demo || state.loading) return;
@@ -873,27 +944,27 @@ async function render(manual = true) {
   actionFeedback('refresh', 'busy');
   let completed = false;
   try {
-    const seed = !state.forceFull && coldSeed?.format === format && !state.rendered?.[format] ? coldSeed : null;
+    const seed = !state.forceFull && coldSeed?.format === format && !hasPreview(format) ? coldSeed : null;
     const base = state.forceFull ? undefined : seed?.job || state.bases[format];
-    const cold = !state.rendered?.[format];
+    const cold = !hasPreview(format);
     const reopen = cold && !state.forceFull && !base;
     const wanted = () => current() || (cold && sameView() && state.session === session);
     state.forceFull = false;
-    const initial = await call('matsugit_preview', {text: text(), name: state.name, format, base,
+    const initial = await call('matsugit_preview', {text: text(), name: state.name, format, base, wait:true,
       theme: $('theme').value.trim(), ...(reopen ? {reopen:true} : {}), ...owner});
     let job = initial;
     while (job.state === 'rendering') {
       if (!wanted()) { await cancel(initial.job); return; }
       status(job.phase || 'Rendering');
-      if (!state.rendered?.[format]) $('empty-label').textContent = job.phase || 'Rendering';
-      await new Promise(resolve => setTimeout(resolve, base ? 100 : 350));
+      if (!hasPreview(format)) $('empty-label').textContent = job.phase || 'Rendering';
+      if (!job.waitSupported) await new Promise(resolve => setTimeout(resolve, base ? 100 : 350));
       if (!wanted()) { await cancel(initial.job); return; }
-      job = await call('matsugit_preview_status', {job: initial.job, ...owner});
+      job = await call('matsugit_preview_status', {job: initial.job, wait:true, ...owner});
     }
     if (!wanted()) return;
     if (job.state !== 'ready') throw Error(job.error || 'Preview failed.');
     status('Loading preview');
-    const result = await readPreviewChunks(offset =>
+    const result = job.patch ?? await readPreviewChunks(offset =>
       call('matsugit_preview_chunk', {job: initial.job, format, offset, ...owner}), job, wanted);
     // Typing during the first render must not restart Quarto or flash the
     // old draft. Keep only a patch base; it is never a displayed revision.
@@ -902,13 +973,13 @@ async function render(manual = true) {
       return;
     }
     if (result !== null && current()) {
-      const rebuilding=!!state.rendered?.[format] || !!seed;
+      const rebuilding=hasPreview(format) || !!seed;
+      if (!state.rendered) buffer=previewBuffer();
       let remount = job.kind !== 'patch';
       if (job.kind === 'patch') {
         try {
           if (job.base !== (seed?.job || state.bases[format])) throw Error('Preview base expired');
           const {changes} = JSON.parse(result);
-          const updated = patchedHtml(seed?.html ?? state.rendered[format], changes);
           remount = displayedBase !== job.base || await new Promise((resolve, reject) => {
             const timer = setTimeout(() => { pendingPatch = null; reject(Error('Preview did not acknowledge update')); }, 3000);
             pendingPatch = {id: job.job, finish: (error, replace) => { clearTimeout(timer); error ? reject(Error(error)) : resolve(replace); }};
@@ -918,17 +989,17 @@ async function render(manual = true) {
           // Even if the source changed during the acknowledgement, the iframe
           // now has this base. Retain it so the next patch uses the correct DOM.
           if (sequence !== previewSequence || format !== state.format) return;
-          state.rendered ||= {};
-          state.rendered[format] = updated;
+          if (seed) buffer.replace(format,seed.html);
+          buffer.patch(format,changes,indexPreview);
           if (!remount) displayedBase=job.job;
         } catch (error) {
           if (sequence === previewSequence) { state.forceFull = true; state.pendingRender = true; }
           return;
         }
       } else {
-        state.rendered ||= {};
-        state.rendered[format] = result;
+        buffer.replace(format,result);
       }
+      state.rendered=buffer.html;
       state.bases[format] = job.job; state.revisions[format] = revision;
       coldSeed = null;
       state.renderedRevision = revision;
@@ -960,7 +1031,7 @@ async function render(manual = true) {
       if (setup) {
         state.renderError = null; state.renderNotice = setup.title + ' ' + setup.how;
         notice(state.renderNotice); check.refresh();
-        $('empty-label').textContent = setup.short; $('preview-stale').hidden = !state.rendered?.[format];
+        $('empty-label').textContent = setup.short; $('preview-stale').hidden = !hasPreview(format);
         if (refreshRequested) { refreshRequested = false; actionFeedback('refresh', 'error', setup.short); }
         return;
       }
@@ -969,7 +1040,7 @@ async function render(manual = true) {
       state.renderError = error.message;
       state.renderNotice = "The preview can't update yet. " + (check.refresh().find(item => item.severity === 'problem')?.message || error.message);
       notice(state.renderNotice); $('empty-label').textContent = 'Preview unavailable';
-      $('preview-stale').hidden = !state.rendered?.[format];
+      $('preview-stale').hidden = !hasPreview(format);
       if (refreshRequested) { refreshRequested = false; actionFeedback('refresh', 'error', 'Preview failed'); }
     }
   } finally {
@@ -1287,6 +1358,7 @@ async function save({review = true, auto = false} = {}) {
       state.base = value; state.etag = result.etag; state.conflict = false; state.externalPending = null; state.saveError = null; state.lastSavedAt = Date.now();
       state.restorePending = false;
       if (!auto || state.fileReceipt !== 'merged') state.fileReceipt = null;
+      publication?.saved();
       if (externalChange) externalChange.data = {text:value,etag:result.etag,writable:state.writable};
       let historyWarning = result.historyWarning;
       if (state.uri) { try { await checkpoint('saved',value); } catch (error) { historyWarning = 'Saved, but history failed: ' + error.message; } }
@@ -1343,6 +1415,7 @@ async function load(data, {acceptRevision = null} = {}) {
   editor.dispatch({effects: editability.reconfigure(editable(false))});
   origin = 'source'; outlineRevision = -1;
   clearTimeout(debounce); previewSequence++; state.rendering = false; coldSeed = null;
+  buffer = origins = echo = undefined;
   clearTimeout(frameReadyTimer); frameOverdue=false; displayedBase=null; previewToken='';
   disposeUpdates?.(); disposeUpdates = null;
   if (state.uri) extensions.resources?.unsubscribe({uri: state.uri}).catch(() => {});
@@ -1357,8 +1430,8 @@ async function load(data, {acceptRevision = null} = {}) {
   // Newcomers meet formatted text first. Org stays in source; an explicit
   // open option or a restored session still chooses its own mode below.
   changeEditorMode('visual');
-  if (['source', 'render', 'split', 'story'].includes(data.layout)) changeLayout(data.layout);
-  if (['document', 'slides'].includes(data.format)) changeFormat(data.format);
+  changeLayout(['source', 'render', 'split', 'story'].includes(data.layout) ? data.layout : 'split');
+  changeFormat(['document', 'slides'].includes(data.format) ? data.format : 'document');
   $('empty').hidden = false; $('empty-label').textContent = 'Preparing preview'; $('preview').src = 'about:blank';
   if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
   try {
@@ -1372,6 +1445,11 @@ async function load(data, {acceptRevision = null} = {}) {
     if (new TextEncoder().encode(source).length > 2 * 1024 * 1024 || source.includes('\0')) throw Error('Invalid source or document exceeds the 2 MiB editor limit.');
     state.base = source; state.etag = data.etag; state.readOnly = !!data.readOnly;
     nativeDocument?.bind(source, !!data.dirty);
+    // These stores are independent. Begin recording this exact opened version
+    // while drawing the editor, then wait for both before accepting input.
+    const opened = checkpoint('opened',source).catch(error=>{
+      if (sequence === loadSequence) state.historyError = error.message;
+    });
     state.writable = !!data.writable; replaceText(state.base, {baseline:true});
     // Start at the first heading, not inside the settings at the top: the
     // formatted view then shows them as one quiet line, and Follow shows a slide.
@@ -1402,8 +1480,7 @@ async function load(data, {acceptRevision = null} = {}) {
         }
       } catch (error) { recoveryFailure(error); }
       if (sequence !== loadSequence) return;
-      try { await checkpoint('opened',source); }
-      catch (error) { if (sequence === loadSequence) state.historyError = error.message; }
+      await opened;
       if (sequence !== loadSequence) return;
     }
     // Restoring an existing copy must not depend on creating another backup.
@@ -1699,7 +1776,7 @@ tourEdit.onclick = () => {
 };
 let sharing;
 publication = publicationStatus({call,state,hasUnsaved:()=>dirty() || tables.pending() || !!state.incomingReady,demo,painted:(label,busy)=>sharing?.painted(label,busy)});
-const delivering = delivery({call, state, text, theme:() => $('theme').value.trim(), notice, download, downloadFile, demo, reload, load, follow,
+const delivering = delivery({call, state, text, audiences, theme:() => $('theme').value.trim(), notice, download, downloadFile, demo, reload, load, follow,
   hasUnsaved:() => dirty() || tables.pending() || !!state.incomingReady, refreshControls, publication, mergeReview});
 sharing = share({call, state, text, dirty: () => dirty() || tables.pending() || !!state.incomingReady, save: () => save({review: false}), ...delivering,
   mergeReview, publication, reload, notice, demo,compareSnapshots});

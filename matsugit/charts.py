@@ -104,7 +104,7 @@ def worker(payload):
     import io
     import textwrap
     data, colours = payload['data'], style(payload['style'])
-    matplotlib.rcParams.update({'svg.fonttype': 'none', 'font.family': 'DejaVu Sans',
+    matplotlib.rcParams.update({'svg.fonttype': 'none', 'font.family': ['DejaVu Sans', 'sans-serif'],
                                 'font.size': 16, 'text.usetex': False, 'text.parse_math': False,
                                 'svg.hashsalt': 'matsugit', 'axes.formatter.use_mathtext': False})
     fig = Figure(figsize=(payload.get('width', 960) / 80, 5.5), layout='constrained', facecolor=colours['background'])
@@ -230,15 +230,15 @@ def prepare(node, output, colours=None, width=960, cache=None):
         return [prepare(n, output, colours, width, cache) for n in node]
     if not isinstance(node, dict):
         return node
-    node = deepcopy(node)
     if is_chart(node):
-        data = dataset(node)
+        data = dataset(deepcopy(node))
         name, title = save_chart(data, output, colours, width, cache)
         image = {'t':'Image', 'c':[['',[],[]],[{'t':'Str','c':title}],['assets/'+name,'']]}
         figure = {'t':'Figure', 'c':[['',[],[]],[None,[{'t':'Plain','c':[{'t':'Str','c':title}]}]],
                                    [{'t':'Plain','c':[image]}]]}
         return {'t':'Div', 'c':[[node['c'][0][0],['ff-media','ff-chart'],[]],[figure]]}
     if 'columns' in classes(node) and contains_chart(node):
+        node = deepcopy(node)
         parts = divisions(node, 'columns', 'column')
         weights = [float(dict(p['c'][0][2]).get('width', '1').rstrip('%')) for p in parts]
         if any(w <= 0 or not math.isfinite(w) for w in weights):

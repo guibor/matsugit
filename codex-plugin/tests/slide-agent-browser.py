@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -26,10 +27,11 @@ with tempfile.TemporaryDirectory(prefix='matsugit-slide-agent-') as tmp:
     with sync_playwright() as p:
         browser = p.chromium.launch()
         for mode in ('extended', 'standard', ''):
+            renderer = shutil.which(os.environ.get('QUARTO') or 'quarto') if mode == 'extended' else None
             host = subprocess.Popen(['node', str(ROOT/'codex-plugin/tests/browser-host.mjs')],
                 stdout=subprocess.PIPE, text=True, env=dict(os.environ,
                     MATSUGIT_SHOWCASE_SOURCE=str(fixture), MATSUGIT_TEST_CHAT=mode,
-                    MATSUGIT_STANDARD_MCP='1' if mode == 'standard' else '0', QUARTO='/missing-editor-test'))
+                    MATSUGIT_STANDARD_MCP='1' if mode == 'standard' else '0', QUARTO=renderer or '/missing-editor-test'))
             try:
                 ready = json.loads(host.stdout.readline())
                 base = f'http://127.0.0.1:{ready["port"]}'
@@ -77,6 +79,16 @@ with tempfile.TemporaryDirectory(prefix='matsugit-slide-agent-') as tmp:
                 assert frame.locator('#story-agent-apply').is_disabled()
                 frame.locator('#story-agent-list input[type=checkbox]').first.check()
                 frame.locator('#story-agent-order').check()
+                if renderer:
+                    frame.locator('#story-agent-compare').click()
+                    comparison = frame.locator('dialog.version-compare')
+                    comparison.locator('iframe').nth(1).wait_for(timeout=120000)
+                    assert comparison.locator('select').evaluate_all('(els)=>els.map(x=>x.selectedIndex)') == [1, 0]
+                    for n, expected in enumerate(('Second', 'Decision first')):
+                        slide = comparison.locator('iframe').nth(n).element_handle().content_frame()
+                        slide.locator('section.present h2', has_text=expected).wait_for(timeout=15000)
+                        assert 'Private neighbor.' in slide.locator('section.present').last.inner_text()
+                    comparison.get_by_role('button', name='Close comparison').click()
                 assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == source
                 frame.locator('#story-agent-apply').click()
                 wait(frame, '!document.querySelector("#story-agent-dialog").open')

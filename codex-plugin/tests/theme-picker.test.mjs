@@ -7,6 +7,8 @@ test('theme picker distinguishes configured default from explicit choices', () =
     {value: '', label: 'alpha (default)'}, {value: 'alpha', label: 'alpha'},
     {value: 'beta', label: 'beta'}, {value: 'default', label: 'default'}]);
   assert.equal(themeChoices({}, 'old-theme').at(-1).value, 'old-theme');
+  assert.deepEqual(themeChoices({default:'default',themes:['default']}), [
+    {value:'',label:'Project default'}, {value:'default',label:'default'}]);
 });
 
 test('refreshing installed themes preserves selection and uses text, not HTML', () => {

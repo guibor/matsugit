@@ -158,16 +158,42 @@
   }
   const applied = new WeakMap();
   const tableStyles = new WeakMap();
+  // A group heading can describe several tracks. Use the browser's real
+  // column widths from an unmerged row, never a heading's physical cellIndex.
+  function tableTracks(rows, count) {
+    const until = Array(count).fill(0), leading = new Set();
+    let ruler;
+    for (let row = 0; row < rows.length; row++) {
+      const cells = [...rows[row].cells];
+      let column = 0;
+      for (const cell of cells) {
+        while (until[column] > row) column++;
+        if (!column) leading.add(cell);
+        if (!cell.rowSpan || column + cell.colSpan > count ||
+            row + cell.rowSpan > rows.length ||
+            rows[row + cell.rowSpan - 1].parentElement !== rows[row].parentElement) return;
+        for (let i = 0; i < cell.colSpan; i++, column++) {
+          if (until[column] > row) return;
+          until[column] = row + cell.rowSpan;
+        }
+      }
+      if (until.some(end => end <= row)) return;
+      if (cells.length === count) ruler ??= cells;
+    }
+    return ruler && {ruler, leading};
+  }
   // Work in unscaled layout pixels. The browser measures the actual font,
   // inline emphasis, borders and padding, including intentional line breaks.
   function balanceTable(table) {
-    const rows = [...table.rows], heads = [...rows[0].cells], n = heads.length;
-    if (n < 2 || n > 6 || table.tHead?.rows.length !== 1 ||
-        rows.some(r => r.cells.length !== n || [...r.cells].some(c => c.colSpan !== 1 || c.rowSpan !== 1)) ||
+    const rows = [...table.rows], heads = [...rows[0].cells], n = heads.reduce((sum,c)=>sum+c.colSpan,0);
+    if (n < 2 || n > 8 || !table.tHead?.rows.length || table.tHead.rows.length > 5 ||
+        (heads.length !== n && table.tHead.rows.length === 1) ||
         table.querySelector('table,img,svg,pre,iframe,video,.math,.fragment')) return;
+    const tracks = tableTracks(rows, n);
+    if (!tracks) return;
     const cols = [...table.querySelectorAll(':scope > colgroup > col')];
     if (cols.length && (cols.length !== n || cols.some(c => c.span !== 1))) return;
-    const targets = cols.length ? cols : heads;
+    const targets = cols.length ? cols : tracks.ruler;
     const cells = rows.flatMap(r => [...r.cells]);
     const range = document.createRange();
     const measureTable = () => {
@@ -179,7 +205,7 @@
         let bottom = -Infinity;
         for (const rect of rects) {
           if (!rect.width || rect.top + rect.height / 2 < bottom) continue;
-          if (bottom > -Infinity) lines += cell.matches('th') || cell.cellIndex === 0 ? 3 : 1;
+          if (bottom > -Infinity) lines += cell.matches('th') || tracks.leading.has(cell) ? 3 : 1;
           bottom = rect.bottom;
         }
       }
@@ -203,7 +229,7 @@
     for (const col of targets) put(col, 'width', 'auto');
     const intrinsic = size => {
       put(table, 'width', size);
-      return heads.map(c => c.offsetWidth + 2);
+      return tracks.ruler.map(c => c.offsetWidth + 2);
     };
     const full = intrinsic('max-content'), min = intrinsic('min-content');
     put(table, 'width', '100%');
@@ -211,7 +237,9 @@
     const sum = xs => xs.reduce((a,b) => a+b, 0);
     if (!width || width > table.parentElement.clientWidth + 1 || sum(min) > width) { restore(); return; }
     const apply = widths => {
-      put(table, 'table-layout', widths ? 'fixed' : 'auto');
+      // With a spanning first row and no colgroup, fixed layout ignores
+      // widths on subsequent rows. Leave the track calculation to the browser.
+      put(table, 'table-layout', widths && (cols.length || heads.length === n) ? 'fixed' : 'auto');
       targets.forEach((col,i) => {
         if (!cols.length) put(col, 'box-sizing', 'border-box');
         put(col, 'width', widths ? widths[i]/width*100 + '%' : 'auto');
@@ -237,7 +265,14 @@
       if (left < 0) continue;
       const weights = full.map((v,i) => Math.sqrt(Math.max(0, v-base[i])));
       const total = sum(weights);
-      if (total) consider(base.map((v,i) => v + left * weights[i]/total));
+      if (total) {
+        consider(base.map((v,i) => v + left * weights[i]/total));
+        // Comparable prose often varies in length from row to row. Test
+        // equal remaining widths as well, without touching short labels.
+        const flexible = weights.filter(Boolean).length;
+        if (flexible > 1 && flexible < n && (best.lines || best.clipped))
+          consider(base.map((v,i) => weights[i] ? v + left / flexible : v));
+      }
     }
     if (choice === undefined) restore();
     else { apply(choice); tableStyles.set(table, restore); }
@@ -252,7 +287,7 @@
       balanceTable(table);
     }
   }
-  const fixed = 'h1,h2,h3,h4,h5,h6,.ff-division-heading,.me-division-heading,.ff-claim,.takeaway,.ff-takeaway,.source,.notes,.ff-media,svg,pre,.ff-relation,.ff-callout-number';
+  const fixed = 'h1,h2,h3,h4,h5,h6,.ff-division-heading,.me-division-heading,.ff-claim,.me-claim,.takeaway,.ff-takeaway,.me-takeaway,.source,.ff-source,.me-source,.notes,.ff-media,svg,pre,.ff-relation,.ff-callout-number';
   function reset(slide) {
     for (const [el, properties] of applied.get(slide) || []) for (const [name, value, priority] of properties)
       value ? el.style.setProperty(name, value, priority) : el.style.removeProperty(name);

@@ -38,6 +38,9 @@ def main(request):
     if action == 'publication-status':
         from matsugit.publication import status
         return status(Path(request['path']), check=bool(request.get('check')))
+    if action == 'check-live-files':
+        from matsugit.publication import live_files
+        return live_files(Path(request['path']))
     if action == 'share-status':
         from matsugit.share import status as share_status
         return share_status(Path(request['path']))
@@ -63,6 +66,12 @@ def main(request):
         if action == 'repositories':
             return discover(request['provider'], request['host'], request.get('page', 1))
         return connect(request['provider'], request['host'], request['repository'])
+    if action in ('copy-plan', 'copy-apply'):
+        from matsugit.published_sync import review, apply
+        source = Path(request['path'])
+        if action == 'copy-plan':
+            return review(source) or {'status':'not-bound'}
+        return apply(source, expected=request['fingerprint'], text=request['text'])
     if action in ('sync-plan', 'sync'):
         from matsugit.git_sync import sync
         source = Path(request['path'])
@@ -127,7 +136,10 @@ def main(request):
                               'target': request.get('target'), 'theme': request.get('theme'), 'build':request.get('build'),
                               'move_source': request.get('move_source'),
                               'quarto': os.environ.get('QUARTO', 'quarto')})
-    if action == 'export':
+    if action == 'export-view':
+        from matsugit.export_boundary import audience_name
+        settings['audience']=audience_name(request.get('audience'))
+    if action in ('export','export-view'):
         return export_file(settings, request['format'], request.get('output'),
                            view=request.get('view', 'slides'),
                            sync_folder=request.get('sync_folder', False), source_text=request['text'],

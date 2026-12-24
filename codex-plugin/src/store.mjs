@@ -7,6 +7,28 @@ import {randomUUID, createHash} from 'node:crypto';
 import {spawn, execFile} from 'node:child_process';
 const chunkSize = 256 * 1024;
 
+// Quarto's bundled Reveal font contains EOT twice plus WOFF and TTF.
+// Workspace webviews use the WOFF. Match only that exact fallback chain in
+// the head; the full cache, standalone exports and custom fonts stay intact.
+export function compactSlideTransfer(html) {
+  const end = html.indexOf('</head>');
+  if (end < 0) return html;
+  const links = /(<link\b[^<>]*?\bhref="data:text\/css,)([^"]+)"/gi;
+  const sources = /(@font-face\s*\{\s*font-family:\s*'Source Sans Pro';\s*src:\s*)url\(data:application\/vnd\.ms-fontobject;base64,[\w+/=]+\);\s*src:\s*url\(data:application\/vnd\.ms-fontobject;base64,[\w+/=]+\) format\('embedded-opentype'\),\s*(url\(data:font\/woff;base64,(d09G[\w+/=]+)\) format\('woff'\)),\s*url\(data:font\/ttf;base64,[\w+/=]+\) format\('truetype'\);/g;
+  return html.slice(0,end).replace(links,(link,prefix,data)=>{
+    if (!data.includes('Source%20Sans%20Pro')) return link;
+    try {
+      const css = decodeURIComponent(data);
+      const reduced = css.replace(sources,(all, start, woff, encoded)=>{
+        const bytes = Buffer.from(encoded,'base64');
+        return bytes.length >= 44 && bytes.toString('latin1',0,4)==='wOFF' && bytes.readUInt32BE(8)===bytes.length
+          ? start+woff+';' : all;
+      });
+      return css === reduced ? link : prefix + encodeURIComponent(reduced) + '"';
+    } catch { return link; }
+  }) + html.slice(end);
+}
+
 export const MAX_SOURCE = 2 * 1024 * 1024;
 const formats = new Set(['.md', '.markdown', '.qmd', '.org']);
 export const hash = text => createHash('sha256').update(text).digest('hex');
@@ -215,7 +237,7 @@ export class WorkspaceStore {
     if (host && host !== owner) throw Error('Host file and workspace do not match; reopen the document.');
     return owner;
   }
-  start({text, theme, session, name = 'Untitled.md', format = 'document', base, reopen}, hostPath) {
+  start({text, theme, session, name = 'Untitled.md', format = 'document', base, reopen, audience}, hostPath) {
     checkedText(text);
     if (!['document', 'slides'].includes(format)) throw Error('Unknown preview format.');
     if (theme && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(theme)) throw Error('Invalid theme name.');
@@ -224,17 +246,19 @@ export class WorkspaceStore {
     // Revalidate a recent full preview for this exact file in the worker.
     // Scratch buffers have no unique owner and must never share cache entries.
     const warm = reopen && !base && owner && [...this.jobs.values()].findLast(j =>
-      j.owner === owner && j.format === format && j.state === 'ready' && j.kind === 'full' &&
+      j.owner === owner && j.format === format && j.audience===audience && j.state === 'ready' &&
+      (j.kind === 'full' || (j.sourceHash===hash(text) && this.jobs.has(j.seed))) &&
       Date.now() - j.created < 300_000);
     const previous = warm || this.jobs.get(base);
     if (previous && previous.owner !== owner) throw Error('Unknown preview for this document.');
-    const baseline = previous?.state === 'ready' && previous.format === format ? previous : null;
+    const baseline = previous?.state === 'ready' && previous.format === format && previous.audience===audience ? previous : null;
+    const seed = baseline?.kind === 'patch' ? this.jobs.get(baseline.seed) : null;
     if ([...this.jobs.values()].filter(j => j.state === 'rendering').length >= 2) throw Error('Two previews are already rendering; wait for one to finish.');
     const root = typeof this.root === 'function' ? this.root() : this.root;
     const worker = path.join(root, 'codex-plugin/worker.py');
     if (!fs.existsSync(worker)) throw Error('matsugit plugin files are no longer available. Save or download your draft, then reload the plugin in Codex and reopen the document.');
     for (const [id, job] of this.jobs) {
-      if (job !== baseline && !job.readers && job.state !== 'rendering' && (Date.now() - job.created > 300_000 || this.jobs.size >= 4)) {
+      if (job !== baseline && job !== seed && !job.readers && job.state !== 'rendering' && (Date.now() - job.created > 300_000 || this.jobs.size >= 4)) {
         this.jobs.delete(id); fs.rmSync(job.directory, {recursive: true, force: true});
       }
     }
@@ -242,8 +266,9 @@ export class WorkspaceStore {
     const extension = formats.has(path.extname(name).toLowerCase()) ? path.extname(name).toLowerCase() : '.md';
     const source = owner || baseline?.source || path.join(directory, 'Untitled' + extension);
     const output = path.join(directory, 'render');
-    const job = {id, owner, source, format, directory, output, state: 'rendering', phase: 'Preparing', created: Date.now()};
+    const job = {id, owner, source, format, audience, directory, output, state: 'rendering', phase: 'Preparing', created: Date.now()};
     if (baseline) baseline.readers = (baseline.readers || 0) + 1;
+    if (warm && seed) seed.readers = (seed.readers || 0) + 1;
     this.jobs.set(id, job);
     // A long-lived host can retain a deleted cwd. Python/pyenv need a real one
     // before the worker starts; absolute source paths still resolve project assets.
@@ -253,7 +278,8 @@ export class WorkspaceStore {
     job.child = child;
     let stderr = '', stdout = '';
     child.stdin.on('error', () => {});
-    child.stdin.end(JSON.stringify({path: source, output, text, format, base: baseline?.output, reopen:!!warm, theme: theme || null}));
+    child.stdin.end(JSON.stringify({path: source, output, text, format, audience, base: baseline?.output,
+      replayBase: warm && seed ? seed.output : undefined, reopen:!!warm, theme: theme || null}));
     child.stdout.on('data', chunk => { stdout = (stdout + chunk).slice(-10000); });
     child.stderr.on('data', chunk => {
       stderr = (stderr + chunk).slice(-16000);
@@ -269,6 +295,7 @@ export class WorkspaceStore {
     child.on('close', code => {
       clearTimeout(timeout);
       if (baseline) baseline.readers--;
+      if (warm && seed) seed.readers--;
       if (job.state !== 'rendering') return;
       if (code !== 0) {
         job.state = 'error'; job.error = stderr.replaceAll(root, '<matsugit>').replaceAll(directory, '<preview>').slice(-4000) || 'Rendering failed.';
@@ -277,7 +304,12 @@ export class WorkspaceStore {
           const result = JSON.parse(stdout);
           const file = path.join(output, result.kind === 'patch' ? 'patch.json' : format === 'slides' ? 'slides.html' : 'index.html');
           if (fs.statSync(file).size > 20 * 1024 * 1024) throw Error('Preview exceeds 20 MiB per view; reduce embedded media.');
-          job.rendered = {[format]: fs.readFileSync(file, 'utf8')};
+          const rendered = fs.readFileSync(file, 'utf8');
+          job.rendered = {[format]: result.kind === 'full' && format === 'slides' ? compactSlideTransfer(rendered) : rendered};
+          if (result.kind === 'patch') {
+            job.seed = baseline.kind === 'full' ? baseline.id : baseline.seed;
+            job.sourceHash = hash(text);
+          }
           Object.assign(job, result, {base: result.kind === 'patch' ? baseline.id : null, state: 'ready'});
         } catch (error) { job.state = 'error'; job.error = error.message; }
       }
@@ -293,11 +325,30 @@ export class WorkspaceStore {
     }
     return {job: id, state: job.state};
   }
+  async ready(id, session, hostPath) {
+    const current = this.status(id, session, hostPath);
+    const job = this.jobs.get(id);
+    if (current.state === 'rendering') {
+      await new Promise(resolve => {
+        const finish = () => {
+          clearTimeout(timer);
+          job.child.off('close', finish);
+          resolve();
+        };
+        const timer = setTimeout(finish, 320);
+        job.child.once('close', finish);
+      });
+    }
+    const status = this.status(id, session, hostPath);
+    if (status.state === 'ready' && status.kind === 'patch' && job.rendered[job.format].length <= 32768)
+      status.patch = job.rendered[job.format];
+    return {...status, waitSupported:true};
+  }
   status(id, session, hostPath) {
     const job = this.jobs.get(id);
     if (!job || job.owner !== this.owner(session, hostPath)) throw Error('Unknown preview for this document.');
     return {job: id, state: job.state, phase: job.phase, error: job.error, theme: job.theme, themeInfo: job.themeInfo,
-      kind: job.kind, format: job.format, base: job.base, changed: job.changed, reused: !!job.reused,
+      kind: job.kind, format: job.format, base: job.base, changed: job.changed, reused: !!job.reused, audience:job.audience,
       ...(job.state === 'ready' && job.kind === 'full' ? {length: job.rendered[job.format].length, chunkSize} : {})};
   }
   chunk(id, format, offset, session, hostPath) {

@@ -1,5 +1,42 @@
 #+title: Renderer and workspace regression checks
 
+* First use and repeat use (0.44)
+Run the workflow corpus with =MATSUGIT_CORPUS_EXPORT=1= and Chromium,
+Playwright and =pdftotext= to inspect standalone HTML and PDF (both outputs),
+ZIP and editable PowerPoint, including normally invisible inputs. The 100
+generated cases check document and slide structure, not visual quality.
+Run =codex-plugin/tests/workflow-corpus-browser.py= with both host profiles.
+It opens the pipe-table and merged-header samples by default. Set
+=MATSUGIT_CORPUS_CASES= to a comma-separated list of case numbers (0-99)
+or =all= for the full set of fresh workspaces. It measures the main slide
+and checks the document, visible tables, and original file. This does not
+replace visual review.
+Run =deck-check-browser.py= to measure the entire presentation. Verify
+that an off-screen overflow is found, the active slide and cursor stay in
+place, and editing invalidates both completed and in-progress checks.
+Run =preview-speed-browser.py= with both hosts. Record key handling,
+visible text, confirmed result, navigation, mode switches and reopen after
+editing separately. Do not compare cold Quarto builds to cached edits.
+
+In a temporary project and a clean host profile, ask people unfamiliar
+with the product to complete the following tasks without hints. Observe
+the first action, time to a usable preview, wrong turns and where help is
+needed. Do not call an automated session a real-user test.
+
+1. A writer corrects a title and table cell, pastes a spreadsheet, moves a
+   paragraph to a second column and undoes it without losing a heading.
+2. A reviewer requests shorter wording and rejects it, then edits a second
+   proposal. Change the source during review; the stale proposal must stop.
+3. A presenter prepares a short briefing without making another source.
+   Check the ZIP contents, navigate to a specific row in the browser,
+   inspect it, then return to the prior slide or paragraph.
+4. A collaborator updates one passage in a disposable local shared project.
+   Keep an unrelated edit staged. Receive the change in the original,
+   reconcile an overlap and check that nothing else was staged or pushed.
+
+Repeat in native Codex and Cursor, including a narrow panel, then Emacs for
+the file, export and sync steps. Record native observations separately.
+
 * Standalone demo
 The workspace workflow builds a read-only HTML demo from the automotive
 example. =presentation-browser.py= takes that file as its argument and checks
@@ -282,3 +319,10 @@ The optional =MATSUGIT_ORG_PREVIEWS= browser corpus uses directories named
 =md-theme-a=, =org-theme-a= and =org-theme-b=. The first two must be equivalent
 Markdown/Org renders; the third tests a second theme. Keep private theme assets
 and real documents outside this repository.
+** Workspace transfer and site verification
+
+Run =python3 codex-plugin/tests/slide-transfer-browser.py= to compare the
+full Quarto file to the transferred preview, pixel for pixel at 1280 by 720.
+Measure both editable and rendered time when reopening, not just iframe
+creation. The HTTP live-file tests use a throwaway loopback server. The
+tests do not access a production project or establish reader permissions.

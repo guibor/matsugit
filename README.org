@@ -224,6 +224,19 @@ skill-only option with no server.
    to your previous view.
 8. *Share.* One button, then a link.
 
+*Write* edits the same draft in Markdown or Formatted. Click a simple
+heading, sentence or table cell in the preview to edit its text. Paste
+spreadsheet cells on a blank line in Formatted, or select a passage and
+choose *Ask AI* to compare suggestions before changing it. *Story* changes
+the order; *Read* hides the writing tools. Choose Document or Slides
+separately. In a delivered file, Find locates passages and Inspect opens
+tables and images without changing the original.
+
+For a shorter version, open *Views* in Story, select and order the sections,
+preview them and choose the named view in Export. No second source file
+is needed. *Share* still publishes the editable source, not a redacted
+copy. See [[file:docs/audience-views.md][Audience views, export and review]].
+
 Your file is saved when you press Save. Turn on =Save automatically= under the
 =...= menu if you prefer. Saves check the file version and stop for review
 when needed; local recovery copies can restore an interrupted draft. These

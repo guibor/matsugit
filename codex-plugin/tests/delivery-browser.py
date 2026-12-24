@@ -20,8 +20,15 @@ def wait(frame, expression, timeout=180):
     raise AssertionError(frame.locator('body').inner_text()[-3000:])
 
 
+# The ordinary embedded fixture deliberately has no download API. Exercise
+# that contract separately in export-save-browser.py, not by waiting for an
+# impossible browser download. This flow needs a host accepting file bytes.
+mode = os.environ.get('MATSUGIT_TEST_DOWNLOAD','standard')
+if mode not in ('standard','legacy','browser'):
+    raise ValueError('Use export-save-browser.py for an embedded host without download support')
 server = subprocess.Popen(['node', str(ROOT / 'codex-plugin/tests/browser-host.mjs')], stdout=subprocess.PIPE,text=True,
-    env=dict(os.environ,MATSUGIT_EXPORT_PYTHON=os.environ.get('MATSUGIT_EXPORT_PYTHON',sys.executable)))
+    env=dict(os.environ,MATSUGIT_TEST_DOWNLOAD=mode,MATSUGIT_TEST_STANDALONE='1' if mode=='browser' else '',
+             MATSUGIT_EXPORT_PYTHON=os.environ.get('MATSUGIT_EXPORT_PYTHON',sys.executable)))
 try:
     ready = json.loads(server.stdout.readline())
     source = Path(ready['source']); original = source.read_text()
@@ -44,7 +51,7 @@ try:
             assert 'ppt/presentation.xml' in archive.namelist()
         wait(frame, '!document.getElementById("export-run").disabled')
         assert frame.locator('#export-ready').is_visible()
-        if os.environ.get('MATSUGIT_TEST_DOWNLOAD') in ('standard','legacy'):
+        if mode in ('standard','legacy'):
             assert 'Sent to host downloads' in frame.locator('#export-progress').inner_text()
             assert page.evaluate('downloadRequests[0].type') == 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
             # A cancelled host download retains the bytes; retry must not render again.
@@ -59,7 +66,7 @@ try:
             assert page.evaluate('exportRequests') == 1
             assert len(page.evaluate('downloadRequests')) == 3
         else:
-            assert 'Receipt cannot be confirmed' in frame.locator('#export-progress').inner_text()
+            assert 'Check your browser downloads' in frame.locator('#export-progress').inner_text()
         wait(frame,'!document.getElementById("export-download-retry").disabled')
         # Source export carries the unsaved draft, including Unicode, without saving.
         frame.evaluate('''() => {const e=matsugitWorkspace.editor;e.dispatch({changes:{from:e.state.doc.length,insert:'\\n\\nUnsaved \\u05e9\\u05dc\\u05d5\\u05dd\\n'}})}''')
@@ -115,6 +122,6 @@ try:
         assert source.read_text() == original
         assert not errors, errors
         browser.close()
-        print('PowerPoint bytes, prepared retry/cancel, unsaved Unicode source, table download, publish refusal and responsive dialogs passed: '+os.environ.get('MATSUGIT_TEST_DOWNLOAD','browser'))
+        print('PowerPoint bytes, prepared retry/cancel, unsaved Unicode source, table download, publish refusal and responsive dialogs passed: '+mode)
 finally:
     server.terminate(); server.wait(timeout=20)

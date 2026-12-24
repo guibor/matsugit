@@ -50,6 +50,7 @@ const recoveryOwner = (args, context) => args.session || args.resourceUri
 const historyOwner = (args, context) => recoveryOwner(args,context) || (args.resourceUri ? 'resource:' + args.resourceUri : null);
 const scope = {session: z.string().optional(), resourceUri: z.string().max(4096).optional()};
 const readOnly = {readOnlyHint: true, destructiveHint: false, openWorldHint: false};
+const audience=z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
 const viewOptions = {layout: z.enum(['source', 'render', 'split', 'story']).optional(), format: z.enum(['document', 'slides']).optional(), editor: z.enum(['raw', 'visual']).optional(), autosave: z.boolean().optional()};
 const appOnly = {_meta: {ui: {visibility: ['app']}}};
 const result = (data, meta) => ({content: [{type: 'text', text: JSON.stringify(data)}], structuredContent: data, ...(meta ? {_meta: meta} : {})});
@@ -62,18 +63,18 @@ const guard = fn => async (...args) => {
 serveStdio(() => {
   const server = new McpServer({name: 'matsugit', version});
   const proposals = new Map();
-  function slot(ticket) {
+  function slot(ticket,kind) {
     const item = proposals.get(ticket);
-    if (!item || Date.now() >= item.expires) throw Error('This story review expired. Start a new one.');
+    if (!item || item.kind!==kind || Date.now() >= item.expires) throw Error('This review expired or has a different scope. Start a new one.');
     return item;
   }
-  server.registerTool('matsugit_story_review', {description:'Start or check a temporary story proposal. No document access or writes.', ...appOnly,
-    inputSchema:z.object({ticket:z.string().uuid().optional()})}, guard(async ({ticket}) => {
-    if (ticket) return result({plan:slot(ticket).plan});
+  server.registerTool('matsugit_story_review', {description:'Start or check a temporary story or text proposal. No document access or writes.', ...appOnly,
+    inputSchema:z.object({ticket:z.string().uuid().optional(),kind:z.enum(['story','text']).optional()})}, guard(async ({ticket,kind='story'}) => {
+    if (ticket) return result({plan:slot(ticket,kind).plan});
     for (const [id, item] of proposals) if (item.expires <= Date.now()) proposals.delete(id);
     if (proposals.size >= 32) proposals.delete(proposals.keys().next().value);
     const id = randomUUID();
-    proposals.set(id, {expires:Date.now()+30*60*1000, plan:null});
+    proposals.set(id, {kind,expires:Date.now()+30*60*1000, plan:null});
     return result({ticket:id});
   }));
   server.registerTool('matsugit_propose_story', {title:'Propose a revised story outline',
@@ -81,9 +82,19 @@ serveStdio(() => {
     inputSchema:z.object({ticket:z.string().uuid(), plan:z.object({reason:z.string().min(1).max(2400),
       slides:z.array(z.object({slide:z.number().int().min(1).max(200),title:z.string().min(1).max(240).optional()})).min(1).max(200)})}),
     annotations:{destructiveHint:false,openWorldHint:false}}, guard(async ({ticket,plan}) => {
-    const item = slot(ticket);
+    const item = slot(ticket,'story');
     if (item.plan) throw Error('A proposal already exists for this request.');
     item.plan = plan;
+    return result({received:true,applied:false});
+  }));
+  server.registerTool('matsugit_propose_text',{title:'Suggest changes to selected text',
+    description:'Return one to three alternatives to the open text review that supplied the ticket. Only the author can apply one. No access to files or publication.',
+    inputSchema:z.object({ticket:z.string().uuid(),plan:z.object({reason:z.string().min(1).max(1600),
+      options:z.array(z.object({text:z.string().min(1).max(1800)})).max(3)})}),
+    annotations:{destructiveHint:false,openWorldHint:false}},guard(async ({ticket,plan})=>{
+    const item=slot(ticket,'text');
+    if (item.plan) throw Error('A proposal already exists for this request.');
+    item.plan=plan;
     return result({received:true,applied:false});
   }));
   server.registerTool('matsugit_doctor', {title:'Check matsugit setup',
@@ -108,12 +119,12 @@ serveStdio(() => {
       html:z.string().max(1024*1024).optional(), format:z.enum(['markdown','org']).optional()}), annotations:readOnly},
     guard(async args => appResult({converted:true}, await tables.run(args))));
   server.registerTool('matsugit_action', {description:'Explicit workspace export, target preview or confirmed publication. Publishing commits/pushes and may trigger existing CI.', ...appOnly,
-    inputSchema:z.object({action:z.enum(['options','export','plan','publish','repositories','connect-repository','sync-plan','sync','exchange-plan','exchange','publication-status','share-status','document-update']), session:z.string().optional(), check:z.boolean().optional(),
+    inputSchema:z.object({action:z.enum(['options','export','export-view','plan','publish','repositories','connect-repository','sync-plan','sync','exchange-plan','exchange','copy-plan','copy-apply','publication-status','share-status','document-update','check-live-files']), session:z.string().optional(), check:z.boolean().optional(),
       assets:z.array(z.string().max(4096)).max(100).optional(), message:z.string().min(1).max(500).optional(),
       provider:z.enum(['github','gitlab']).optional(), host:z.string().max(253).optional(), repository:z.string().max(512).optional(), page:z.number().int().min(1).max(1000).optional(),
       text:z.string().max(MAX_SOURCE).optional(), name:z.string().max(512).optional(), theme:z.string().max(80).optional(),
       target:z.string().max(80).optional(), build:z.enum(['ci','local']).optional(), format:z.enum(['html','zip','pptx','pdf']).optional(),
-      view:z.enum(['document','slides']).optional(),
+      view:z.enum(['document','slides']).optional(), audience:audience.optional(),
       sync_folder:z.boolean().optional(), replace:z.boolean().optional(), plan:z.string().optional(), deploy:z.boolean().optional(), move_source:z.boolean().optional()}),
     annotations:{readOnlyHint:false, destructiveHint:true, openWorldHint:true}},
     guard(async (args,context) => result(actions.start(args,getResourcePath(context.mcpReq?._meta)))));
@@ -276,11 +287,19 @@ serveStdio(() => {
     }));
   server.registerTool('matsugit_preview', {description: 'Render an unsaved snapshot locally with the existing matsugit engine. Creates temporary output only; does not save or publish.', ...appOnly,
     inputSchema: z.object({text: z.string().max(MAX_SOURCE), name: z.string().optional(), theme: z.string().optional(), session: z.string().optional(),
-      format: z.enum(['document', 'slides']).optional(), base: z.string().optional(), reopen:z.boolean().optional()}), annotations: readOnly},
-    guard(async (args, context) => result(store.start(args, getResourcePath(context.mcpReq?._meta)))));
+      format: z.enum(['document', 'slides']).optional(), base: z.string().optional(), reopen:z.boolean().optional(), audience:audience.optional(),
+      wait:z.boolean().optional()}), annotations: readOnly},
+    guard(async (args, context) => {
+      const path = getResourcePath(context.mcpReq?._meta);
+      const initial = store.start(args, path);
+      return result(args.wait ? await store.ready(initial.job, args.session, path) : initial);
+    }));
   server.registerTool('matsugit_preview_status', {description: 'Read render progress and completed preview for the opened document.', ...appOnly,
-    inputSchema: z.object({job: z.string(), session: z.string().optional()}), annotations: readOnly},
-    guard(async ({job, session}, context) => result(store.status(job, session, getResourcePath(context.mcpReq?._meta)))));
+    inputSchema: z.object({job: z.string(), session: z.string().optional(), wait:z.boolean().optional()}), annotations: readOnly},
+    guard(async ({job, session, wait}, context) => {
+      const path = getResourcePath(context.mcpReq?._meta);
+      return result(wait ? await store.ready(job, session, path) : store.status(job, session, path));
+    }));
   server.registerTool('matsugit_preview_cancel', {description: 'Cancel only this workspace preview job. Does not change or save the source.', ...appOnly,
     inputSchema: z.object({job: z.string(), session: z.string().optional()}),
     annotations: {readOnlyHint: false, destructiveHint: false, openWorldHint: false}},

@@ -1,5 +1,25 @@
 # Codex workspace
 
+**Write**, **Story** and **Read** select the activity. Document and Slides
+select the output. In Write, the preview edits the same draft. If a passage
+cannot be mapped exactly, edit the source. In Formatted, paste tab-separated
+cells on a blank line, or select two to four values to make key numbers.
+
+**Ask AI** sends only the selection and instruction. Reply with a reason
+and up to three plain-text alternatives, e.g.
+`{"reason":"More direct.","options":[{"text":"Start with the result."}]}`.
+For a flow use two to six short step labels separated by newlines in one
+alternative. Use `matsugit_propose_text` only with the selection ticket.
+The author reviews and may edit or discard the suggestion. Never write the
+file in response to a review ticket.
+
+**Views** in Story creates a named projection of Markdown H2 sections.
+Use `matsugit-views:` with a name and an ordered list of explicit heading
+IDs, e.g. `weekly: [results/brief, decision/compact]`. Full retains the
+section, Brief its claim and takeaway, Compact all content with tighter
+spacing. Choose the view in Export or use `--audience weekly`. Share
+publishes editable source, not a named export. Review content and assets.
+
 In Story, **Edit story with AI** asks about the whole draft outline. For a
 request from that control, propose the order and titles using the supplied
 ticket (`matsugit_propose_story`), or return the proposal as JSON in chat.

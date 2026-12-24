@@ -130,6 +130,26 @@ try:
         page.wait_for_function('window.openedLinks.length === 2', timeout=5000)
         assert page.evaluate('window.openedLinks').pop() == 'https://git.example.invalid/team/docs/-/blob/main/matsugit-site/deck/source.md'
 
+        # Accept an edit in the original note before opening the shared checkout.
+        editor = root / 'web-editor'
+        git(root, 'clone', 'git@git.example.invalid:team/docs.git', str(editor))
+        published = editor / 'matsugit-site/deck/source.md'
+        published.write_text(published.read_text() + '\nA shared paragraph.\n')
+        git(editor, '-c', 'user.name=Web', '-c', 'user.email=web@example.invalid', 'commit', '-am', 'Edit page')
+        git(editor, 'push')
+        sent = git(editor, 'rev-parse', 'HEAD')
+        frame.locator('#share').click()
+        settled('The shared copy changed')
+        assert 'shared paragraph' not in Path(info['source']).read_text()
+        frame.get_by_role('button', name='Choose passages').click()
+        frame.locator('#merge-file').click()
+        frame.locator('#merge-apply').click()
+        wait(frame, IDLE + ' && ' + TEXT + '.includes("shared paragraph")')
+        assert 'shared paragraph' in Path(info['source']).read_text()
+        assert git(root / 'remotes/team/docs.git', 'rev-parse', 'main') == sent
+        assert git(info['repo'], 'show', ':'+unrelated.name) == 'Unrelated staged edit\n'
+        assert unrelated.read_text() == 'Later unstaged edit\n'
+
         # Open the shared copy itself to exercise in-place two-way sync.
         host.terminate()
         host.wait(timeout=20)
@@ -266,7 +286,7 @@ try:
         receipts = list(Path(ready['publication']).glob('*.json'))
         building = json.loads(receipts[0].read_text())
         building['links'] = links
-        building.update(stage='building', pipeline_status='running')
+        building.update(stage='building', pipeline_status='running', checkable_outputs=['document','slides'])
         building.pop('check_error', None)
         building.pop('deployment_error', None)
 
@@ -278,6 +298,12 @@ try:
                     and args.get('action') == 'publication-status' and args.get('check')):
                 route.fulfill(json={'result': {'content': [], 'structuredContent': {
                     'job': 'synthetic-ci-check', 'state': 'ready', 'result': building}}})
+            elif (request.get('method') == 'tools/call' and params.get('name') == 'matsugit_action'
+                    and args.get('action') == 'check-live-files'):
+                route.fulfill(json={'result': {'content': [], 'structuredContent': {
+                    'job': 'synthetic-live', 'state': 'ready', 'result': {
+                        'revision': building['revision'],
+                        'live_outputs': {'document':'current', 'slides':'missing'}}}}})
             else:
                 route.continue_()
 
@@ -301,6 +327,10 @@ try:
         frame.locator('#share-links .share-open[data-link="slides"]').click()
         page.wait_for_function('(window.openedLinks || []).includes(' + json.dumps(links['slides']) + ')')
         assert 'file not checked' in frame.locator('#share-links').inner_text()
+        frame.locator('#share-check-files').click(timeout=6000)
+        wait(frame, 'document.getElementById("share-links").textContent.includes("not found on the site")', 10)
+        assert 'live at the last sent revision' in frame.locator('#share-links .share-open[data-link="document"]').inner_text()
+        assert 'not found on the site' in frame.locator('#share-links .share-open[data-link="slides"]').inner_text()
         frame.locator('#share-close').click()
         edit('my wording', 'wording while CI runs')
         frame.locator('#save').click()

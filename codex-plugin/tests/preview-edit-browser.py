@@ -31,7 +31,7 @@ gate = """if (window === top) {
 first = 'Compare morning and evening orders.'
 second = 'Compare like shifts before deciding.'
 source = ('---\nslide-layout: structured\nslide-title-page: false\n---\n\n## Pilot {#test}\n\n'
-          +first+'\n\nDuplicate.\n\nDuplicate.\n\n## Next steps\n\nDetails.\n')
+          +first+'\n\nDuplicate.\n\nDuplicate.\n\n| Stage | Owner |\n|---|---|\n| A | **Sam** |\n| B | Sam |\n\n## Next steps\n\nDetails.\n')
 
 
 def exercise(page, frame):
@@ -104,9 +104,28 @@ def exercise(page, frame):
         frame.locator('#undo').click()
         assert content() == source
         preview.get_by_text(first,exact=True).first.wait_for(timeout=120000)
-        preview.get_by_text('Duplicate.',exact=True).first.hover()
-        page.wait_for_timeout(450)
-        assert pencil.is_hidden()
+        for target, label, old, new, by_click in [
+            (preview.get_by_text('Duplicate.',exact=True).nth(1),'Duplicate.','Duplicate.\n\n|','Second.\n\n|',False),
+            (preview.locator('td').filter(has_text='Sam').first,'Sam','**Sam**','**Alex**',True),
+            (preview.locator('h2').filter(has_text='Pilot').first,'Pilot','## Pilot {#test}','## New title {#test}',False)
+        ]:
+            h['wait'](frame,current)
+            frame.locator('#preview-stale').wait_for(state='hidden')
+            if by_click:
+                target.click()
+            else:
+                target.hover()
+                pencil.click(timeout=5000)
+            dialog.wait_for(timeout=5000)
+            assert dialog.get_by_label('Preview text').input_value()==label
+            value={'Sam':'Alex','Duplicate.':'Second.','Pilot':'New title'}[label]
+            dialog.get_by_label('Preview text').fill(value)
+            dialog.get_by_text('Apply',exact=True).click()
+            assert content()==source.replace(old,new), content()
+            assert file.read_text()==source
+            h['wait'](frame,current)
+            frame.locator('#undo').click()
+            assert content()==source
         print(fmt, 'preview edited and undone in one draft without a save.',flush=True)
 
     open_edit(first)

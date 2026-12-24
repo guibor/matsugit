@@ -113,7 +113,7 @@ const server = http.createServer(async (req, res) => {
       let raw = ''; for await (const chunk of req) raw += chunk;
       const message = JSON.parse(raw), params = message.params;
       let result = {};
-      if (message.method === 'ui/initialize') result = {protocolVersion: '2026-01-26', hostInfo: {name: 'Isolated test host', version: '1.0.0'},
+      if (message.method === 'ui/initialize') result = {protocolVersion: '2026-01-26', hostInfo: {name: process.env.MATSUGIT_TEST_STANDALONE === '1' ? 'matsugit in the browser' : 'Isolated test host', version: '1.0.0'},
         hostCapabilities: {serverTools: {}, serverResources: {}, openLinks: {},
           ...(downloadMode === 'standard' ? {downloadFile:{}} : {}),
           ...(chatMode ? {message:{text:{}}} : {}),

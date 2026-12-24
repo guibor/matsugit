@@ -39,6 +39,11 @@ class AnchorTests(unittest.TestCase):
         ast['blocks'][0]['c'][2][0]['c'] = 'After'
         self.assertNotEqual(first['shape'], preview.annotate(ast)[1]['shape'])
 
+    def test_plain_patch_escapes_text_without_starting_another_writer(self):
+        changes = {'ffp-0': [{'t':'Str','c':'<b>'}, {'t':'Space'}, {'t':'Str','c':'A&B'}]}
+        self.assertEqual(preview.fragments({}, changes, ['not-called']),
+                         [{'id':'ffp-0', 'html':'&lt;b&gt; A&amp;B'}])
+
     def test_slide_heading_patch_requires_same_anchor(self):
         ast = {'meta':{}, 'blocks':[{'t':'Header','c':[2,['stable',[],[]],[{'t':'Str','c':'Before'}]]}]}
         first = preview.annotate(ast, heading_slots=True)[1]
@@ -108,6 +113,29 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual((rebuilt / 'slides.html').read_text(), 'first version')
         self.assertEqual(self.source.read_text(), 'Original file must remain untouched')
 
+    def test_reopen_after_patches_requires_both_verified_snapshots_and_unique_plain_text(self):
+        tag = '<span data-ff-preview="ffp-1">Before</span>'
+        original = '<html>\n<script>let title = "Before"</script>\n' + tag + '</html>'
+        self.full.side_effect = lambda settings, output, **kwargs: (output / 'slides.html').write_text(original)
+        first, _ = self.render('## Test\n\nBefore\n')
+        second, _ = self.render('## Test\n\nIntermediate\n', first)
+        text = '## Test\n\nFinal & complete\n'
+        third, _ = self.render(text, second)
+        new, result = self.render(text, third, reopen=True, replay_base=first)
+        self.assertTrue(result['reused'])
+        self.assertEqual((new/'slides.html').read_text(),
+                         original.replace('>Before<','>Final &amp; complete<'))
+        self.assertFalse(self.render(text+'\n', third, reopen=True, replay_base=first)[1]['reused'])
+        rich = text.replace('Final','**Final**')
+        styled, _ = self.render(rich,third)
+        self.assertFalse(self.render(rich, styled, reopen=True, replay_base=first)[1]['reused'])
+        (first/'slides.html').write_text('corrupt')
+        self.assertFalse(self.render(text, third, reopen=True, replay_base=first)[1]['reused'])
+        for broken in ['',tag+tag,'<span data-ff-preview="ffp-1"><b>Before</b></span>']:
+            original = broken
+            seed, _ = self.render('## Test\n\nBefore\n')
+            self.assertFalse(self.render(text, third, reopen=True, replay_base=seed)[1]['reused'])
+
     def test_text_table_links_unicode_and_independent_branches(self):
         source = ('---\ntitle: Demo\nslide-layout: structured\n---\n\n## Stable\n\n'
                   '| Value | Evidence |\n|---|---|\n| 12 | [One][ref] |\n\n'
@@ -172,6 +200,21 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(result['changed'], 2)
         self.assertEqual(self.full.call_count, 1)
         self.assertEqual(self.render(changed.replace('#stable', '#different'), first)[1]['kind'], 'full')
+
+    def test_locations_survive_filtering_projection_and_identical_cells(self):
+        text = ('---\nslide-layout: structured\n---\n## First {.skip-slide}\n\nSame.\n\n'
+                '## Second {#stable}\n\nSame.\n\n| A | B |\n|---|---|\n| **Lee** | Lee |\n')
+        for fmt in ('slides', 'document'):
+            out, _ = self.render(text, format=fmt)
+            origins = json.loads((out/'preview.json').read_text())['origins']
+            self.assertEqual('6:0' in origins.values(), fmt == 'document')
+            self.assertIn('10:0', origins.values())
+            self.assertIn('14:1', origins.values())
+            self.assertIn('14:2', origins.values())
+            new, changed = self.render(text.replace('**Lee**', '**Kim**'), out, fmt)
+            self.assertEqual(changed['changed'], 1)
+            change = json.loads((new/'patch.json').read_text())['changes'][0]
+            self.assertEqual(origins[change['id']], '14:1')
 
     def test_many_rows_change_only_one_cell(self):
         source = '## Table\n\n| Label | Value |\n|---|---|\n' + ''.join(f'| Row {i} | Value {i} |\n' for i in range(300))

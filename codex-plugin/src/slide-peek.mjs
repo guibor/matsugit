@@ -6,7 +6,8 @@ async function readPreview({call,captured,active,current,status,setCancel,format
   const owner=captured.session ? {session:captured.session} : {};
   let html = captured.html;
   if (!html) {
-    let job = await call('matsugit_preview', {text:captured.text,name:captured.name,format,theme:captured.theme,...owner});
+    let job = await call('matsugit_preview', {text:captured.text,name:captured.name,format,theme:captured.theme,
+      ...(captured.audience?{audience:captured.audience}:{}),...owner});
     const id = job.job, stop = () => call('matsugit_preview_cancel',{job:id,...owner}).catch(() => {});
     if (!active()) { await stop(); return; }
     setCancel(stop);
@@ -20,6 +21,7 @@ async function readPreview({call,captured,active,current,status,setCancel,format
       job = await call('matsugit_preview_status',{job:id,...owner});
     }
     if (job.state !== 'ready') throw Error(job.error || 'Preview unavailable.');
+    if (captured.audience && job.audience!==captured.audience) throw Error('Update the workspace server before previewing a named view.');
     const parts = []; let offset = 0;
     while (true) {
       if (!active()) return;
@@ -38,7 +40,7 @@ async function readPreview({call,captured,active,current,status,setCancel,format
 
 // Render the two snapshots sequentially: some hosts allow only one preview
 // job per session. Never reuse patches from the workspace's live preview.
-export async function compareVersions({call,snapshot,before,after,labels,indices=[0,0],format='slides'}) {
+export async function compareVersions({call,snapshot,before,after,labels,indices=[0,0],slideNumbers,format='slides',at}) {
   const owner=snapshot(), dialog=document.createElement('dialog');
   dialog.className='version-compare';dialog.setAttribute('aria-label','Compare rendered versions');
   const header=document.createElement('header'),close=document.createElement('button');
@@ -67,7 +69,9 @@ export async function compareVersions({call,snapshot,before,after,labels,indices
       if (slides.length) {
         select.setAttribute('aria-label',title+' slide');
         slides.forEach((s,n)=>select.add(new Option((n+1)+'. '+s.label,String(n))));
-        select.selectedIndex=Math.min(indices[i],slides.length-1);
+        select.selectedIndex=slideNumbers ? Math.max(0,slides.findIndex(s=>s.number===slideNumbers[i]))
+          : Number.isInteger(at) ? Math.max(0,slides.findLastIndex(s=>s.from<=at))
+          : Math.min(indices[i],slides.length-1);
         select.onchange=()=>frame.contentWindow.postMessage({matsugitPreview:token,targets:[targets[select.selectedIndex]]},'*');
         select.disabled=true;part.append(select);
       }
@@ -76,6 +80,7 @@ export async function compareVersions({call,snapshot,before,after,labels,indices
       cancel=null;
       frame.title=title;frame.sandbox='allow-scripts';frame.referrerPolicy='no-referrer';
       const options={singleSlide:format==='slides',target:targets[select.selectedIndex]};
+      if (Number.isInteger(at)) options.sourceLine=text.slice(0,at).split('\n').length;
       const url=URL.createObjectURL(new Blob([previewHtml(html,format,options,token)],{type:'text/html'}));
       urls.push(url);frame.onload=()=>{select.disabled=false;};frame.src=url;part.append(frame);
     }
@@ -109,23 +114,24 @@ export function slidePeek({call, snapshot}) {
   window.addEventListener('message', event => {
     if (!dialog.open || event.source !== frame.contentWindow || event.data?.matsugitPreview !== token) return;
     if (event.data.presentExit) { dialog.close(); return; }
-    if (event.data.matsugitReady) {
+    if (event.data.matsugitReady && target) {
       frame.contentWindow.postMessage({matsugitPreview:token, targets:[target], presenting:true}, '*');
     }
   });
-  return {close:() => dialog.open && dialog.close(), async open(node) {
+  return {close:() => dialog.open && dialog.close(), async open(node, {audience,format='slides',draft}={}) {
     cleanup(); origin = document.activeElement;
     const sequence = generation, captured = snapshot();
-    target = {key:node.key, level:node.level, occurrence:node.occurrence};
+    target = audience ? null : {key:node.key, level:node.level, occurrence:node.occurrence};
+    if (audience) {captured.audience=audience;captured.html=null;}
     token = crypto.randomUUID(); title.textContent = node.label;
     status.hidden = false; status.textContent = 'Preparing slide...';
     if (!dialog.open) dialog.showModal(); close.focus({preventScroll:true});
     const active = () => sequence === generation && dialog.open;
     const current = () => { const now = snapshot(); return active() && now.session === captured.session && now.text === captured.text && now.theme === captured.theme; };
     try {
-      const html=await readPreview({call,captured,active,current,status,setCancel:stop=>{cancel=stop;}});
+      const html=await readPreview({call,captured:draft!=null?{...captured,text:draft,html:null}:captured,active,current,status,format,setCancel:stop=>{cancel=stop;}});
       if(!html || !current()) return;
-      url = URL.createObjectURL(new Blob([previewHtml(html,'slides',{target,singleSlide:true},token)],{type:'text/html'}));
+      url = URL.createObjectURL(new Blob([previewHtml(html,format,audience?{}:{target,singleSlide:draft==null},token)],{type:'text/html'}));
       frame.src = url; frame.hidden = false; status.hidden = true;
     } catch (error) { if (active()) { status.hidden = false; status.textContent = error.message; cancel?.(); cancel = null; } }
   }};

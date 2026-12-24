@@ -181,7 +181,26 @@ Resolve the remote launcher there and strip TRAMP prefixes only for that host."
             (list "--repo" (expand-file-name matsugit-target-repo)))
           (when matsugit-theme (list "--theme" matsugit-theme))))
 
-(defun matsugit--preview (view)
+(defun matsugit--read-audience ()
+  "Offer names in the Markdown preamble.  The renderer validates the selection."
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char (point-min))
+      (when (looking-at-p "^---[ \t]*$")
+        (forward-line)
+        (let ((end (save-excursion (re-search-forward "^---[ \t]*$" nil t))) names)
+          (when (and end (re-search-forward "^matsugit-views:" end t))
+            (forward-line)
+            (while (and (< (point) end) (looking-at-p "^\\(?:[ \t#]\\|$\\)"))
+              (when (looking-at "^[ \t]+\\([a-z][a-z0-9-]*\\):")
+                (push (match-string-no-properties 1) names))
+              (forward-line))
+            (let ((name (completing-read "Named view (empty for full document): "
+                                         (nreverse names))))
+              (unless (string-empty-p name) name))))))))
+
+(defun matsugit--preview (view &optional audience)
   "Render on the source host and open VIEW locally, without publication."
   (let* ((source (matsugit--source))
          (default-directory (file-name-directory source))
@@ -194,20 +213,21 @@ Resolve the remote launcher there and strip TRAMP prefixes only for that host."
                ("index.html" '("--only" "document"))
                ("slides.html" '("--only" "slides"))
                ("handout.html" '("--only" "slides" "--handout")))
+             (when audience (list "--audience" audience))
              (matsugit--options))
      (expand-file-name view output))))
 
 ;;;###autoload
-(defun matsugit-preview-document ()
-  "Render on the source host and open the document, without publication."
-  (interactive)
-  (matsugit--preview "index.html"))
+(defun matsugit-preview-document (&optional audience)
+  "Preview the document.  With prefix, choose a named AUDIENCE."
+  (interactive (list (when current-prefix-arg (matsugit--read-audience))))
+  (matsugit--preview "index.html" audience))
 
 ;;;###autoload
-(defun matsugit-preview-slides ()
-  "Render on the source host and open the deck, without publication."
-  (interactive)
-  (matsugit--preview "slides.html"))
+(defun matsugit-preview-slides (&optional audience)
+  "Preview the deck.  With prefix, choose a named AUDIENCE."
+  (interactive (list (when current-prefix-arg (matsugit--read-audience))))
+  (matsugit--preview "slides.html" audience))
 
 (defalias 'matsugit-preview #'matsugit-preview-document)
 
@@ -241,9 +261,9 @@ Resolve the remote launcher there and strip TRAMP prefixes only for that host."
   (message "Publishing target: %s" (or matsugit-target "project/host default")))
 
 ;;;###autoload
-(defun matsugit-export (format output sync-folder &optional view)
+(defun matsugit-export (format output sync-folder &optional view audience)
   "Export FORMAT to OUTPUT, or with prefix to the configured SYNC-FOLDER.
-VIEW selects document or slides for HTML/PDF, defaulting to slides for callers.
+VIEW selects document or slides for HTML/PDF.  AUDIENCE selects a named view.
 Interactively ask which view to export.  Never publishes to Git or connects a
 cloud account."
   (interactive
@@ -251,12 +271,15 @@ cloud account."
           (view (if (member format '("html" "pdf"))
                     (completing-read "Export content: " '("document" "slides") nil t nil nil "document")
                   "slides"))
-          (sync current-prefix-arg))
+          (sync current-prefix-arg)
+          (audience (matsugit--read-audience)))
      (list format (unless sync (read-file-name "Export to: " nil
-                             (concat (file-name-base (or buffer-file-name "deck")) "." format))) sync view)))
+                             (concat (file-name-base (or buffer-file-name "deck"))
+                                     (when audience (concat "-" audience)) "." format))) sync view audience)))
   (matsugit--run
    (append (list "export" (matsugit--source) "--format" format "--view" (or view "slides"))
            (if sync-folder '("--sync-folder") (list "--output" (expand-file-name output)))
+           (when audience (list "--audience" audience))
            (when matsugit-theme (list "--theme" matsugit-theme)))))
 
 ;;;###autoload
@@ -346,6 +369,86 @@ cloud account."
           (revert-buffer t t t))))
     (message "Git sync finished; unchanged buffers refreshed (see %s)" (buffer-name buffer))))
 
+(defun matsugit--binding (source)
+  "Look up the last shared copy for SOURCE locally, without a Git fetch."
+  (with-temp-buffer
+    (unless (eq 0 (call-process matsugit-program nil t nil "sync" source "--binding"))
+      (user-error "Cannot check the shared copy: %s" (string-trim (buffer-string))))
+    (not (string-empty-p (string-trim (buffer-string))))))
+
+(defun matsugit--copy-choices (parts)
+  "Resolve PARTS in order.  Never insert Git conflict markers into the buffer."
+  (let (take-remaining)
+    (mapconcat
+     (lambda (part)
+       (or (alist-get 'text part)
+           (if take-remaining (alist-get 'incoming part)
+             (with-output-to-temp-buffer "*Matsugit passage*"
+               (princ (format "Your version\n\n%s\nShared version\n\n%s\nLast shared\n\n%s"
+                              (alist-get 'local part) (alist-get 'incoming part) (alist-get 'base part))))
+             (pcase (read-char-choice "[m] Mine  [t] Theirs  [a] All remaining theirs  [q] Cancel " '(?m ?t ?a ?q))
+               (?m (alist-get 'local part))
+               (?t (alist-get 'incoming part))
+               (?a (setq take-remaining t) (alist-get 'incoming part))
+               (_ (user-error "Cancelled; your file is unchanged"))))))
+     parts "")))
+
+(defun matsugit--copy-request (source args callback &optional input)
+  "Run a scoped Git check or update with ARGS and call CALLBACK on the visiting buffer."
+  (let* ((owner (current-buffer))
+         (log (generate-new-buffer " *matsugit-sync*"))
+         (proc (make-process
+                :name "matsugit-sync" :buffer log :noquery t :connection-type 'pipe
+                :coding '(utf-8-unix . utf-8-unix)
+                :command (append (list matsugit-program "sync" source "--copy-only" "--json") args)
+                :sentinel
+                (lambda (process _event)
+                  (when (memq (process-status process) '(exit signal))
+                    (unwind-protect
+                        (let ((reply (with-current-buffer log (buffer-string))))
+                          (cond
+                           ((not (zerop (process-exit-status process)))
+                            (message "Matsugit sync stopped: %s" (string-trim reply)))
+                           ((and (buffer-live-p owner)
+                                 (equal source (buffer-local-value 'buffer-file-name owner)))
+                            (with-current-buffer owner
+                              (funcall callback (json-parse-string reply :object-type 'alist :array-type 'list))))
+                           (t (message "Sync finished for %s; the original buffer was closed" source))))
+                      (kill-buffer log)))))))
+    (when input (process-send-string proc input))
+    (process-send-eof proc)))
+
+(defun matsugit--review-copy (source check-only data)
+  "Review changes to one shared copy, separately from the personal notes checkout."
+  (unless (eq (alist-get 'snapshot data) t)
+    (user-error "Shared binding changed. Check the destination again"))
+  (if (equal (alist-get 'status data) "up-to-date")
+      (message "No incoming changes to %s" (alist-get 'relative data))
+    (with-output-to-temp-buffer "*Matsugit incoming*"
+      (princ (format "%s  %s\n\n%s" (alist-get 'project data) (alist-get 'relative data) (alist-get 'diff data))))
+    (unless check-only
+      (let ((merged (matsugit--copy-choices (alist-get 'passages data))))
+        (when (and (yes-or-no-p "Save the combined file here without pushing? ")
+                   (not (buffer-modified-p)) (verify-visited-file-modtime (current-buffer)))
+          (matsugit--copy-request
+           source (list "--yes" "--review" (alist-get 'fingerprint data) "--resolution-stdin")
+           (lambda (_result)
+             (if (buffer-modified-p)
+                 (message "File updated. Your newer buffer edits are still open; review before saving")
+               (let ((enable-local-eval nil) (enable-local-variables :safe)) (revert-buffer t t t))
+               (setq matsugit--incoming nil)
+               (force-mode-line-update)
+               (message "Shared changes received. Nothing was pushed")))
+           merged))))))
+
+;;;###autoload
+(defun matsugit-check-live ()
+  "Check the published document and slides without saving or publishing."
+  (interactive)
+  (unless (and buffer-file-name (not (file-remote-p buffer-file-name)))
+    (user-error "Visit a local source file first"))
+  (matsugit--run (list "check-live" buffer-file-name)))
+
 ;;;###autoload
 (defun matsugit-sync-from-git (check-only)
   "Pull upstream edits in the real source checkout, without pushing.
@@ -354,6 +457,16 @@ Never stash, merge divergent histories, or overwrite unsaved buffers."
   (interactive "P")
   (unless (and buffer-file-name (not (file-remote-p buffer-file-name)))
     (user-error "Visit a local source file first"))
+  (if (matsugit--binding buffer-file-name)
+      (progn
+        (when (and (not check-only) (buffer-modified-p))
+          (user-error "Save the current note before reviewing shared changes"))
+        (message "Checking the shared copy...")
+        (matsugit--copy-request buffer-file-name '("--check")
+                                (apply-partially #'matsugit--review-copy buffer-file-name check-only)))
+    (matsugit--sync-checkout check-only)))
+
+(defun matsugit--sync-checkout (check-only)
   (let* ((source (file-truename buffer-file-name))
          (repo (locate-dominating-file source ".git")))
     (unless repo (user-error "Source is not in a Git checkout"))

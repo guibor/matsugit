@@ -3,7 +3,8 @@ export function themeChoices(catalog = {}, selected = '') {
   // Recovery can refer to a theme that is currently unavailable; never silently
   // replace that explicit selection with the default or edit the source.
   if (selected) names.add(selected);
-  return [{value: '', label: catalog.default ? `${catalog.default} (default)` : 'Project default'},
+  const configured=catalog.default && catalog.default!=='default';
+  return [{value: '', label: configured ? `${catalog.default} (default)` : 'Project default'},
     ...[...names].sort().map(name => ({value: name, label: name}))];
 }
 

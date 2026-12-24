@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+from uuid import uuid4
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode, urlsplit
 
@@ -23,8 +24,7 @@ def receipt_path(source):
     return root / (hashlib.sha256(str(Path(source).resolve()).encode()).hexdigest() + '.json')
 
 
-def store(source, receipt):
-    path = receipt_path(source)
+def _atomic(path, receipt):
     if path.parent.is_symlink() or path.is_symlink():
         raise Error('Publication state is a symlink; left untouched')
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -37,12 +37,114 @@ def store(source, receipt):
         Path(temporary).unlink(missing_ok=True)
 
 
+def _identity_file(source):
+    stat = Path(source).stat()
+    if stat.st_nlink != 1 or not stat.st_ino:
+        return None
+    key = f'{stat.st_dev}-{stat.st_ino}'
+    return receipt_path(source).parent / ('rename-' + key + '.json')
+
+
+def _remember_identity(source, receipt):
+    """Track the last file observed at this path, separately from what was sent."""
+    if not receipt.get('snapshot') or not receipt.get('document_id'):
+        return
+    source = Path(source).resolve()
+    if not source.is_file():
+        return
+    hint = _identity_file(source)
+    pointer = receipt_path(source).with_suffix('.identity')
+    previous = _read(pointer).get('hint') if pointer.is_file() else None
+    if hint is not None and source.stat().st_size <= 2 * 1024 * 1024:
+        with source.open('rb') as stream:
+            data = stream.read(2 * 1024 * 1024 + 1)
+        if len(data) > 2 * 1024 * 1024 or hint != _identity_file(source):
+            return
+        entry = dict(version=1, path=str(source), id=receipt['document_id'],
+                     revision=receipt['revision'], observed=hashlib.sha256(data).hexdigest())
+        if not hint.is_file() or _read(hint) != entry:
+            _atomic(hint, entry)
+        if previous == hint.name:
+            return
+        _atomic(pointer, dict(version=1, hint=hint.name))
+    else:
+        pointer.unlink(missing_ok=True)
+    # Editors often replace the inode on every save. Retain just one hint.
+    if re.fullmatch(r'rename-\d+-\d+\.json', previous or ''):
+        stale = pointer.parent / previous
+        if stale.is_file() and _read(stale).get('path') == str(source):
+            stale.unlink(missing_ok=True)
+
+
+def _read(path):
+    if path.is_symlink() or path.parent.is_symlink() or path.stat().st_size > 65536:
+        raise Error('Invalid publication state file')
+    value = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(value, dict) or value.get('version') != 1:
+        raise Error('Unknown publication state version')
+    return value
+
+
+def saved(source):
+    """Look up a binding without consulting the repo or fetching anything.
+
+    A plain copy (even byte-identical) is not a rename. Editors also replace
+    files atomically, so the usual path always wins over an inode hint.
+    """
+    path = receipt_path(source)
+    if path.is_file():
+        value = _read(path)
+        if value.get('build') == 'ci' and ('snapshot' not in value or
+                                          (value.get('snapshot') and not value.get('target'))):
+            from .published_sync import recover_binding
+            updated = recover_binding(Path(source).resolve(), value)
+            if updated and _read(path) == value:
+                store(source, updated)
+                return updated
+        return value
+    source = Path(source).resolve()
+    if not source.is_file() or not path.parent.is_dir():
+        return {}
+    hint = _identity_file(source)
+    if not hint or not hint.is_file():
+        return {}
+    old = _read(hint)
+    origin = Path(old['path'])
+    if origin.exists() or origin.is_symlink() or origin.suffix.lower() != source.suffix.lower():
+        return {}
+    previous = receipt_path(origin)
+    if not previous.is_file():
+        return {}
+    receipt = _read(previous)
+    if (not receipt.get('snapshot') or old['id'] != receipt.get('document_id')
+            or old['revision'] != receipt['revision']):
+        return {}
+    pointer = previous.with_suffix('.identity')
+    if 'observed' in old and (not pointer.is_file() or _read(pointer).get('hint') != hint.name):
+        return {}
+    if source.stat().st_size > 2 * 1024 * 1024 or hashlib.sha256(source.read_bytes()).hexdigest() != old.get('observed', receipt['source_sha256']):
+        return {}
+    # Bind before the next save can replace the inode. Retire the old path
+    # only after the new binding is durable; no Markdown or repo writes.
+    store(source, receipt)
+    if _read(previous) == receipt:
+        previous.unlink()
+        pointer.unlink(missing_ok=True)
+    return receipt
+
+
+def store(source, receipt):
+    _atomic(receipt_path(source), receipt)
+    _remember_identity(source, receipt)
+
+
 def record(source, plan, revision, environment=None):
     if not re.fullmatch(r'[0-9a-f]{40,64}', revision or ''):
         raise Error('Publication did not return a commit revision')
     value = {key:plan.get(key) for key in ('provider', 'project_url', 'site_url', 'branch',
              'target', 'source_sha256', 'theme', 'build', 'source_path', 'ci_layout', 'site_dir',
-             'document_url', 'slides_url', 'deployment', 'deployment_error')}
+             'document_url', 'slides_url', 'deployment', 'deployment_error', 'snapshot', 'slug')}
+    value['document_id'] = saved(source).get('document_id') or uuid4().hex
     value.update(version=1, revision=revision, pushed_at=now(), stage='pushed',
                  environment=environment, detail='Pushed; deployment has not been verified.')
     store(source, value)
@@ -73,13 +175,10 @@ def local_links(source, value):
 
 def status(source, check=False):
     path = receipt_path(source)
-    if not path.is_file():
+    value = saved(source)
+    if not value:
         return local_links(source, {'stage':'local', 'detail':'No push recorded by this workspace on this computer.'})
-    if path.is_symlink() or path.stat().st_size > 65536:
-        raise Error('Invalid publication state file')
-    value = json.loads(path.read_text())
-    if value.get('version') != 1:
-        raise Error('Unknown publication state version')
+    _remember_identity(source, value)
     value = local_links(source, value)
     value.pop('links', None)
     if check:
@@ -107,12 +206,95 @@ def status(source, check=False):
         if value.get('pipeline_status') or value['stage'] == 'published':
             value.pop('deployment_error', None)
         # Do not replace a newer push that finished while the provider was queried.
-        current = json.loads(path.read_text())
-        if (current.get('revision'), current.get('pushed_at')) != (value['revision'], value['pushed_at']):
+        current = _read(path)
+        if any(current.get(key) != value.get(key) for key in ('revision', 'pushed_at', 'reviewed_copy')):
             return local_links(source, current)
         store(source, value)
     value['links'] = links(value)
+    value['checkable_outputs'] = list(_configured_files(value))
     return value
+
+
+def _configured_files(receipt):
+    # Only the user's global target can grant a network destination. Never
+    # accept a host from the document, checkout settings or a tool argument.
+    from .targets import resolve
+    if not receipt.get('target') or not receipt.get('source_path') or not receipt.get('revision'):
+        return {}
+    try:
+        profile = resolve(receipt['target'])
+        site = safe(profile.get('site_url'), site=True)
+        if not site or receipt.get('site_url') != site or '\\' in site:
+            return {}
+        base = urlsplit(site)
+        if base.query or base.fragment or '@' in base.netloc:
+            return {}
+        path = Path(receipt['source_path'])
+        if path.is_absolute() or '..' in path.parts or '\\' in str(path):
+            return {}
+        urls = links(receipt)
+        approved = links(dict(receipt, document_url=profile.get('document_url'),
+                              slides_url=profile.get('slides_url')))
+        return {kind:urls[kind] for kind in ('document', 'slides') if urls.get(kind)
+                and urls[kind] == approved.get(kind) and urls[kind].startswith(site.rstrip('/') + '/')
+                and not any(c in urls[kind] for c in ('?', '#', '\\'))}
+    except (OSError, ValueError, TypeError, KeyError, Error):
+        return {}
+
+
+def _check_file(url, stamp, expected):
+    # A manual GET with no credentials, proxies, automatic redirects or
+    # retries. A sign-in page or an unmarked legacy build is never a match.
+    import http.client
+    import time
+    parsed = urlsplit(url)
+    client = http.client.HTTPSConnection if parsed.scheme == 'https' else http.client.HTTPConnection
+    connection = client(parsed.hostname, parsed.port, timeout=5)
+    try:
+        connection.request('GET', parsed.path, headers={'Cache-Control':'no-cache', 'Accept':'text/html'})
+        result = connection.getresponse()
+        if result.status in (404, 410):
+            return 'missing'
+        if result.status != 200 or result.headers.get_content_type() != 'text/html':
+            return 'unverified'
+        if not expected:
+            head = result.read(8192)
+            match = re.search(rb'<head(?:\s[^<>]*)?>\s*(<meta name="matsugit-output" content="[a-f0-9]{64}">)', head, re.I)
+            if not match:
+                return 'unverified'
+            return 'current' if match[1] == stamp else 'different'
+        end, size, digest = time.monotonic() + 10, 0, hashlib.sha256()
+        while chunk := result.read1(128 * 1024):
+            size += len(chunk)
+            if size > 32 * 1024 * 1024 or time.monotonic() > end:
+                return 'unverified'
+            digest.update(chunk)
+        if not size or result.length:
+            return 'unverified'
+        return 'current' if digest.hexdigest() == expected else 'different'
+    finally:
+        connection.close()
+
+
+def live_files(source):
+    """Transient per-output result, separate from the provider's site status."""
+    from http.client import HTTPException
+    from .site_check import output_stamp
+    receipt = saved(source)
+    urls = _configured_files(receipt)
+    if not urls:
+        raise Error('Choose a named publishing project with a configured Pages address first.')
+    key = hashlib.sha256(receipt['source_path'].encode()).hexdigest()
+    result = {}
+    for kind, url in urls.items():
+        try:
+            tag = output_stamp(receipt['revision'], key, kind)
+            result[kind] = _check_file(url, tag, receipt.get('built_outputs', {}).get(kind))
+        except (OSError, HTTPException, ValueError):
+            result[kind] = 'unverified'
+    if saved(source).get('revision') != receipt['revision']:
+        raise Error('A newer version was sent. Check the files again.')
+    return dict(revision=receipt['revision'], live_outputs=result, checked_at=now())
 
 
 def inspect(value):

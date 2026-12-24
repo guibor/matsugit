@@ -1,6 +1,21 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {previewTextChange,previewTextRange} from '../src/preview-text.mjs';
+import {Text} from '@codemirror/state';
+import {previewTextChange,previewTextRange,mappedRange} from '../src/preview-text.mjs';
+
+test('a verified region edits only the intended repeated text, not its grammar',()=>{
+  const doc=Text.of(['## Intro {#stable}', 'Repeat.', '', 'Repeat.', '| **Lee** | Lee |', '::: notes', 'Repeat.', ':::']);
+  for (const [row,column,label,expected] of [[1,0,'Intro','## Kim {#stable}'],[4,0,'Repeat.','Kim'],
+      [5,1,'Lee','| **Kim** | Lee |'],[5,2,'Lee','| **Lee** | Kim |']]) {
+    const range=mappedRange(doc,{row,column},label);
+    const {from,to,insert}=previewTextChange(range,'Kim');
+    const result=doc.replace(from,to,Text.of([insert]));
+    assert.equal(result.line(row).text,expected);
+    assert.equal(result.line(2).text,'Repeat.');
+  }
+  for (const [row,column,label] of [[4,0,'Other'],[4,1,'Repeat.'],[7,0,'Repeat.'],[1,0,'#stable'],[5,3,'Lee']])
+    assert.equal(mappedRange(doc,{row,column},label),undefined);
+});
 
 test('preview edits identify one exact plain line, never the rendered offset', () => {
   for (const prefix of ['', '### ', '- ', '1. ']) {

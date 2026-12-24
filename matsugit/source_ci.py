@@ -32,7 +32,7 @@ def layout(settings):
     raise Error('Unknown source CI layout; choose native or topics')
 
 
-def check_destination(destination, source):
+def check_destination(destination, source, reviewed_digest=None):
     if not destination.exists():
         return
     marker = destination / MANIFEST
@@ -51,10 +51,32 @@ def check_destination(destination, source):
     # Editing the tracked source in place is intentional; edits in a separate
     # target checkout must be reconciled, not silently replaced by another copy.
     name = data.get('source_file')
-    if name in actual and source == (destination / name).resolve():
+    if name in actual and (source == (destination / name).resolve() or actual[name] == reviewed_digest):
         expected[name] = actual[name]
     if actual != expected:
         raise Error('Published source/assets were edited or files added. Reconcile the target bundle before publishing')
+
+
+def pinned(settings, base, kind, directory):
+    """Reuse a known publication, never a second page inferred from a new name."""
+    from .publication import saved
+    if not settings.get('_snapshot_notes'):
+        return {}
+    previous = saved(settings['source'])
+    if not previous.get('snapshot') or previous.get('target') != settings.get('target'):
+        return {}
+    if (previous.get('project_url'), previous.get('branch'), previous.get('ci_layout')) != (base, settings['branch'], kind):
+        raise Error('Your publishing project or branch changed. Check the previous destination before sharing again.')
+    path = Path(previous['source_path'])
+    slug = previous.get('slug')
+    if (path.parent not in (Path(directory), Path(directory) / slug)
+            or (not settings.get('_implicit_slug') and slug != settings['slug'])
+            or path.suffix != ('.org' if settings['source'].suffix.lower() == '.org' else '.md')):
+        raise Error('The previous publication has a different destination. Choose the project explicitly before creating another page.')
+    dest = inside(settings['repo'], previous['source_path'])
+    if dest != settings['repo'] / path or not dest.is_file():
+        raise Error('The previous shared file was moved or removed. Check the project before sharing. No second page was created.')
+    return previous
 
 
 def plan(settings, *, has_assets=None):
@@ -67,20 +89,25 @@ def plan(settings, *, has_assets=None):
     remote = git(repo, 'remote', 'get-url', settings['remote'])
     if settings.get('expected_remote') and remote != settings['expected_remote']:
         raise Error('Target remote changed; review expected_remote')
-    destination = inside(repo, str(Path(directory) / settings['slug']))
+    previous = pinned(settings, base, kind, directory)
+    slug = previous.get('slug', settings['slug'])
+    accepted = previous.get('reviewed_copy', {}).get('digest')
+    destination = inside(repo, str(Path(directory) / slug))
     source = settings['source']
     name = 'source.org' if source.suffix.lower() == '.org' else 'source.md'
     flat = False
     if kind == 'topics':
         preferred = source.stem + ('.org' if source.suffix.lower() == '.org' else '.md')
+        if previous:
+            preferred = Path(previous['source_path']).name
         parent = destination.parent
         record = repo / 'matsugit-publications' / directory / (preferred + '.json')
-        if record.resolve() != record or destination != repo / directory / settings['slug']:
+        if record.resolve() != record or destination != repo / directory / slug:
             raise Error('Publishing directory or ownership record is a symlink')
         if record.exists() and (destination / MANIFEST).exists():
             raise Error(f'Two published sources already claim this page: {parent / preferred} and {destination}. Neither was replaced; reconcile their history first.')
         if destination.exists() and not record.exists():
-            check_destination(destination, source)
+            check_destination(destination, source, accepted)
             name = read_json(destination / MANIFEST)['source_file']
             if name not in (preferred, 'source' + Path(preferred).suffix):
                 raise Error('Bundle belongs to a different source; choose another publishing name')
@@ -103,20 +130,22 @@ def plan(settings, *, has_assets=None):
                     raise Error('Another document already owns this Pages URL')
                 if record.exists():
                     owned = read_json(record)
-                    if (not target.is_file() or owned.get('slug') != settings['slug'] or
-                            owned.get('digest') != hashlib.sha256(target.read_bytes()).hexdigest()):
-                        raise Error('Published document changed; reconcile before publishing')
+                    if (not target.is_file() or owned.get('slug') != slug or
+                            hashlib.sha256(target.read_bytes()).hexdigest() not in (owned.get('digest'), accepted)):
+                        raise Error('Published document changed; use Share to review their edits before publishing')
                 elif target.exists():
                     raise Error('Refusing to replace an existing document')
                 destination = target
+    if previous and (destination if flat else destination / name) != repo / previous['source_path']:
+        raise Error('The shared page changed locations. Nothing was duplicated or replaced.')
     renderer_paths = ['.matsugit-ci'] if kind == 'native' else ['scripts', '.matsugit-renderer', '.folioforge-renderer']
     scope = [str(destination.relative_to(repo))]
     if flat:
         scope.append(str(record.relative_to(repo)))
     revision = preflight(settings, scope, renderer_paths=renderer_paths)
     if not flat:
-        check_destination(destination, source)
-    data = {'build':'ci', 'ci_layout':kind, 'target':settings.get('target'),
+        check_destination(destination, source, accepted)
+    data = {'build':'ci', 'ci_layout':kind, 'target':settings.get('target'), 'slug':slug,
             'repo':str(repo), 'remote':remote, 'project_url':base,
             'provider':settings.get('provider', 'github' if host == 'github.com' else 'gitlab'),
             'branch':settings['branch'], 'directory':destination.relative_to(repo).as_posix(),
@@ -155,7 +184,8 @@ def workspace_plan(settings):
         # A second author can legitimately publish a new copy and update its
         # ownership manifest. Compare to our last push, not just that manifest.
         scope = relative if reviewed.get('flat_record') else reviewed['directory']
-        if git(settings['repo'], '--literal-pathspecs', 'diff', '--name-only', receipt['revision'], 'HEAD', '--', scope):
+        baseline = receipt.get('reviewed_copy', {}).get('revision', receipt['revision'])
+        if git(settings['repo'], '--literal-pathspecs', 'diff', '--name-only', baseline, 'HEAD', '--', scope):
             raise Error('The published copy changed since your last share. Compare it with your original before publishing. Nothing was overwritten.')
     elif target.exists() and hashes[reviewed['source_file']] != hashlib.sha256(target.read_bytes()).hexdigest():
         raise Error('This page exists, but there is no matching publication receipt for this document. No copy was created or replaced.')
@@ -274,7 +304,7 @@ def publish(settings, confirmed=False, deploy=False):
                         shutil.copyfileobj(inp, out)
             shutil.copyfile(bundle / updated['source_file'], dest)
             record.parent.mkdir(parents=True, exist_ok=True)
-            write_json(record, {'slug':settings['slug'], 'digest':hashlib.sha256(dest.read_bytes()).hexdigest()})
+            write_json(record, {'slug':updated['slug'], 'digest':hashlib.sha256(dest.read_bytes()).hexdigest()})
         else:
             if dest.exists():
                 shutil.rmtree(dest)
@@ -289,7 +319,7 @@ def publish(settings, confirmed=False, deploy=False):
             if deploy:
                 request_deployment(settings, reviewed['provider'], reviewed['project_url'])
             return git(repo, 'rev-parse', 'HEAD')
-        git(repo, '--literal-pathspecs', 'commit', '--only', '-m', f"Publish {settings['slug']} source for CI", *scope)
+        git(repo, '--literal-pathspecs', 'commit', '--only', '-m', f"Publish {updated['slug']} source for CI", *scope)
         sha = git(repo, 'rev-parse', 'HEAD')
         if git(repo, 'remote', 'get-url', remote) != reviewed['remote']:
             raise Error('Remote changed; commit retained locally, not pushed')

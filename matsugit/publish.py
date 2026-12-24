@@ -51,10 +51,10 @@ def preflight(settings, paths=None, *, renderer_paths=()):
     return git(repo, "rev-parse", "HEAD")
 
 
-def fast_forward(repo, upstream, destination):
+def fast_forward(repo, upstream, destination, *, reviewed=False):
     if git(repo, 'rev-parse', 'HEAD') == upstream:
         return
-    if git(repo, '--literal-pathspecs', 'diff', '--name-only', 'HEAD', upstream, '--', destination):
+    if not reviewed and git(repo, '--literal-pathspecs', 'diff', '--name-only', 'HEAD', upstream, '--', destination):
         raise Error(f'The remote changed {destination} since the target checkout was updated. Review that change before publishing; nothing replaced.')
     from .git_sync import git as sync_git, overlaps
     staged = sync_git(repo, 'diff', '--cached', '--no-renames', '--name-only', '-z').split('\0')
@@ -223,6 +223,7 @@ def setup_ci(settings, provider):
         ".matsugit-ci/runtime/reading-footer.html": Path(__file__).parent / "runtime/reading-footer.html",
         ".matsugit-ci/runtime/reading-tables.js": Path(__file__).parent / "runtime/reading-tables.js",
         ".matsugit-ci/runtime/layout.css": Path(__file__).parent / "runtime/layout.css",
+        ".matsugit-ci/runtime/composition.css": Path(__file__).parent / "runtime/composition.css",
         ".matsugit-ci/runtime/document-fold.js": Path(__file__).parent / "runtime/document-fold.js",
         ".matsugit-ci/runtime/document-fold.css": Path(__file__).parent / "runtime/document-fold.css",
         ".matsugit-ci/runtime/math-config.js": Path(__file__).parent / "runtime/math-config.js",

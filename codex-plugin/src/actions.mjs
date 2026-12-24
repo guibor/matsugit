@@ -13,15 +13,19 @@ export class WorkspaceActions {
     this.runtime = runtime; this.store = store; this.downloads = downloads; this.onRelocated = onRelocated;
   }
   start(args, hostPath) {
+    if ((args.action==='export-view') !== !!args.audience) throw Error('Choose a named view for this export.');
+    const operation=args.action;
+    if (operation==='export-view') args={...args,action:'export'};
     const owner = this.store.owner(args.session, hostPath);
-    if (['export','plan','publish','sync','exchange'].includes(args.action)) checkedText(args.text);
-    if (['plan', 'publish', 'sync-plan', 'sync', 'exchange-plan', 'exchange', 'publication-status', 'share-status'].includes(args.action) && !owner) throw Error('Open and save a local source file first');
-    if (args.action === 'document-update' && !owner) throw Error('Open a shared file first');
+    if (['export','plan','publish','sync','exchange','copy-apply'].includes(args.action)) checkedText(args.text);
+    if (['plan', 'publish', 'sync-plan', 'sync', 'exchange-plan', 'exchange', 'copy-plan', 'copy-apply', 'publication-status', 'share-status'].includes(args.action) && !owner) throw Error('Open and save a local source file first');
+    if (['document-update','check-live-files'].includes(args.action) && !owner) throw Error('Open a shared file first');
     const passive = ['publication-status', 'share-status', 'document-update'];
     if (!passive.includes(args.action) && [...this.jobs.values()].some(j => j.state === 'running' && j.owner === owner && !passive.includes(j.action))) throw Error('An export or publication is already running for this document');
     // A new review replaces this document's previous review, not its downloads
     // or another document's confirmation. Otherwise repeated checks exhaust jobs.
-    if (['plan', 'sync-plan', 'exchange-plan'].includes(args.action)) {
+    const planning = ['plan', 'sync-plan', 'exchange-plan', 'copy-plan'].includes(args.action);
+    if (planning) {
       for (const [id, plan] of this.plans) {
         if (plan.owner === owner && plan.action === args.action) {
           this.plans.delete(id);
@@ -41,9 +45,9 @@ export class WorkspaceActions {
     }
     if (this.jobs.size >= 24) throw Error('Reopen this workspace to start more exports; existing downloads are retained until then');
     let fingerprint, relocation;
-    if (['publish','sync','exchange'].includes(args.action)) {
+    if (['publish','sync','exchange','copy-apply'].includes(args.action)) {
       const plan = this.plans.get(args.plan);
-      const kind = args.action === 'exchange' ? 'exchange-plan' : args.action === 'sync' ? 'sync-plan' : 'plan';
+      const kind = {'copy-apply':'copy-plan', exchange:'exchange-plan', sync:'sync-plan', publish:'plan'}[args.action];
       if (!plan || plan.action !== kind || plan.owner !== owner || plan.target !== args.target || plan.theme !== args.theme || plan.build !== args.build || plan.move_source !== args.move_source || JSON.stringify(plan.assets || []) !== JSON.stringify(args.assets || [])) throw Error('Review this operation first');
       fingerprint = plan.fingerprint;
       relocation = plan.relocation;
@@ -55,7 +59,7 @@ export class WorkspaceActions {
     const extension = ['.md','.markdown','.qmd','.org'].includes(path.extname(args.name || '').toLowerCase()) ? path.extname(args.name) : '.md';
     const output = args.action === 'export' && !args.sync_folder ? path.join(directory, 'export.' + args.format) : undefined;
     const job = {owner, directory, state:'running', action:args.action, log:'', destination:relocation?.destination,
-      exportName:output ? this.exportName(args.name, args.format, args.view) : undefined};
+      exportName:output ? this.exportName(args.name, args.format, args.view, args.audience) : undefined};
     if (relocation) this.store.expectRelocation(owner, relocation.destination);
     this.jobs.set(id, job);
     const child = spawn(pythonExecutable(),
@@ -63,7 +67,7 @@ export class WorkspaceActions {
     job.child = child;
     let stdout = '';
     child.stdin.on('error', () => {});
-    child.stdin.end(JSON.stringify({...args, path: owner || path.join(directory,'Untitled'+extension), output, fingerprint}));
+    child.stdin.end(JSON.stringify({...args,action:operation, path: owner || path.join(directory,'Untitled'+extension), output, fingerprint}));
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', data => {
       stdout += data;
@@ -87,7 +91,7 @@ export class WorkspaceActions {
       try {
         job.result = JSON.parse(stdout); job.state = 'ready';
         if (args.action === 'options') job.result.local_downloads = {directory:this.downloads, host:os.hostname()};
-        if (['plan','sync-plan','exchange-plan'].includes(args.action)) this.plans.set(id, {action:args.action, owner, target:args.target, theme:args.theme, build:args.build, move_source:args.move_source, assets:args.assets, relocation:job.result.relocation, fingerprint:job.result.fingerprint});
+        if (planning && job.result.fingerprint) this.plans.set(id, {action:args.action, owner, target:args.target, theme:args.theme, build:args.build, move_source:args.move_source, assets:args.assets, relocation:job.result.relocation, fingerprint:job.result.fingerprint});
         if (output) {
           const size = fs.statSync(output).size;
           if (size > 100 * 1024 * 1024) throw Error('Export exceeds the 100 MiB download limit; use the command line');
@@ -114,7 +118,7 @@ export class WorkspaceActions {
     finally { fs.closeSync(fd); }
     return {chunk:buffer.toString('base64'), next:offset+buffer.length, done:offset+buffer.length === job.size};
   }
-  exportName(name, format, view = 'slides') {
+  exportName(name, format, view = 'slides', audience) {
     const leaf = String(name || 'Untitled.md').split(/[\\/]/).at(-1).replace(/[\x00-\x1f\x7f]/g, '_');
     const stem = path.parse(leaf).name.replace(/^\.+/, '') || 'Untitled';
     let shortened = '';
@@ -122,7 +126,7 @@ export class WorkspaceActions {
       if (Buffer.byteLength(shortened + character) > 180) break;
       shortened += character;
     }
-    return shortened + (view === 'document' ? '-document' : '') + '.' + format;
+    return shortened + (audience ? '-'+audience : '') + (view === 'document' ? '-document' : '') + '.' + format;
   }
   saveExport(id, session, hostPath) {
     this.status(id, session, hostPath);

@@ -24,9 +24,17 @@ test('explicit actual vs target inconsistencies point to the text without offeri
   for (const claim of ['Coverage reached 87.00%.','Coverage was below the 90% target',
     'Other metric reached 92%.','The pilot did not exceed the 90% target',
     'We exceeded the 80% target.', 'We need to raise coverage to 92%.']) assert.deepEqual(check(claim),[]);
-  for (const rows of [table+'\n| Reliability | 90% | 96% |', table.replace('87%', '87 ms'),
-    '~~~\n'+table+'\n~~~','::: notes\n'+table+'\n:::','::: agent-comment\n'+table+'\n:::',
-    '---\n\n'+table,'## New section\n\n'+table]) assert.deepEqual(check('Coverage is 92%.',rows),[]);
+  for (const rows of [table.replace('87%', '87 ms'), '~~~\n'+table+'\n~~~',
+    '::: notes\n'+table+'\n:::','::: agent-comment\n'+table+'\n:::',
+    table+'\n| Coverage | 91% | 96% |']) assert.deepEqual(check('Coverage is 92%.',rows),[]);
+  for (const rows of [table+'\n| Reliability | 90% | 96% |','---\n\n'+table,'## New section\n\n'+table]) {
+    assert.deepEqual(check('The pilot cleared the 90% target',rows),[]);
+    const named=check('Coverage is 92%.',rows);
+    assert.equal(named.length,1);
+    assert.match(named[0].message,/Coverage.*92%.*87%/);
+    assert.ok(named[0].related>named[0].from);
+    assert.equal(named[0].fix,undefined);
+  }
   assert.deepEqual(check('The pilot cleared the 90% target',table.replace('Coverage','Error rate')),[]);
 });
 

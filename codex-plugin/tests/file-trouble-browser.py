@@ -169,14 +169,20 @@ def two_windows(source, open_page):
                 and all(frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == text for frame in (first, second)):
             break
         for frame in (first, second):
-            if frame.evaluate('!!matsugitWorkspace.state.incomingReady'):
+            if frame.evaluate('!!matsugitWorkspace.state.incomingReady && !matsugitWorkspace.state.conflict'):
                 frame.locator('#accept-update').click()
+                # The previous update stays visible but disabled until the
+                # asynchronous checkpoint and merge finish. Never click twice.
+                wait(frame, '!matsugitWorkspace.state.accepting && !matsugitWorkspace.state.merging', 15)
             if frame.evaluate('matsugitWorkspace.state.conflict'):
                 detail = frame.evaluate('JSON.stringify({base:matsugitWorkspace.state.base,draft:matsugitWorkspace.editor.state.doc.toString(),notice:document.getElementById("notice-text").textContent,ambiguous:matsugitWorkspace.state.ambiguousExternal})')
                 raise AssertionError('two windows typing on separate lines needed a review: ' + detail)
         time.sleep(.5)
     else:
         raise AssertionError('the two windows did not converge: ' + repr(source.read_text()[-400:]))
+    for name in ('First', 'Second'):
+        for n in range(3):
+            assert text.count(f'{name} window line {n}.') == 1, 'an edit was dropped or duplicated'
 
 
 if __name__ == '__main__':

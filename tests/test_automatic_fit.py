@@ -98,6 +98,25 @@ class AutomaticFitTests(unittest.TestCase):
             page.evaluate(fit)
             self.assertEqual(page.evaluate("table.querySelector('col').style.width"), '8%')
             self.assertEqual(page.evaluate("table.rows[0].cells[0].colSpan"), 2)
+            page.evaluate("""() => {
+              table.tHead.innerHTML='<tr><th rowspan="2">Group</th><th colspan="2">Work</th></tr>'+
+                '<tr><th>Responsible</th><th>Instructions</th></tr>';
+              const last=table.tBodies[0].insertRow();
+              last.innerHTML='<td>Group 4</td><td colspan="2">Follow the instructions above.</td>';
+            }""")
+            grouped_before = page.evaluate("table.innerText")
+            grouped = page.evaluate(fit)
+            self.assertEqual(grouped['lines'][:2], [1, 1])
+            self.assertFalse(grouped['clipped'])
+            self.assertEqual(grouped, page.evaluate(fit))
+            self.assertEqual(page.evaluate("table.innerText"), grouped_before)
+            self.assertEqual(page.evaluate("[table.rows[0].cells[0].rowSpan,table.rows[0].cells[1].colSpan]"), [2,2])
+            page.evaluate("slide.dataset.fit='off'")
+            self.assertEqual(page.evaluate(fit)['widths'], before['widths'])
+            # Broken spans must not trigger a speculative reconstruction.
+            page.evaluate("delete slide.dataset.fit; table.rows[0].cells[0].rowSpan=9")
+            page.evaluate(fit)
+            self.assertEqual(page.evaluate("table.querySelector('col').style.width"), '8%')
             browser.close()
 
     def test_auto_columns_remeasure_and_respect_authors(self):
@@ -250,7 +269,12 @@ class AutomaticFitTests(unittest.TestCase):
                        '\n\n#### Implications\n\nA short peer paragraph.\n\n::::\n')
             source.write_text('---\nslide-layout: structured\n---\n\n## Evidence and implications {.auto-layout}\n\n'
                               '### A fixed claim\n\n:::: columns' + example +
-                              '\n## Locked widths {.auto-layout}\n\n:::: columns 1:1' + example)
+                              '\n## Locked widths {.auto-layout}\n\n:::: columns 1:1' + example +
+                              '\n## Small table\n\n| Item | Count |\n| --- | ---: |\n| Local | 2 |\n\n'
+                              '::: takeaway\nA visible conclusion\n:::\n\n'
+                              '## Long list\n\n### Evidence\n\n' +
+                              ''.join(f'- Supporting fact number {n}.\n' for n in range(24)) +
+                              '\n::: takeaway\nA visible conclusion\n:::\n')
             before = source.read_bytes()
             output = root / 'render'
             render(config(source, {'theme':'default'}), output, formats=('slides',))
@@ -272,6 +296,25 @@ class AutomaticFitTests(unittest.TestCase):
                 self.assertGreater(widths[0], widths[1])
                 self.assertEqual(0, page.locator('#locked-widths .ff-flexible').count())
                 self.assertEqual(2, page.locator('#locked-widths .column').count())
+                readings = []
+                for number in (2,3):
+                    page.evaluate("n=>Reveal.slide(n)",number)
+                    page.wait_for_function("n=>Reveal.getIndices().h===n",arg=number)
+                    readings.append(page.evaluate("""() => {
+                      const s=Reveal.getCurrentSlide(), b=s.querySelector('.ff-body'), t=s.querySelector('.ff-takeaway');
+                      matsugitFit.fitSlide(s);
+                      const report=matsugitFit.measure(s);
+                      return [t.offsetTop+t.offsetHeight, report.overflow, report.overlap,
+                        b.scrollHeight>b.clientHeight+3, b.querySelector('table')?.offsetWidth/s.offsetWidth||0,
+                        getComputedStyle(t).fontSize, getComputedStyle(s.querySelector('h2')).fontSize];
+                    }"""))
+                light,dense=readings
+                self.assertGreater(light[4], .95)
+                self.assertEqual(light[1:4], [False,False,False])
+                self.assertEqual(dense[1:4], [True,False,True])
+                self.assertTrue(665 <= light[0] <= 704, readings)
+                self.assertAlmostEqual(light[0],dense[0],delta=1)
+                self.assertEqual(light[5:],dense[5:])
                 page.screenshot(path=str(root/'auto-fit-rendered.png'))
                 browser.close()
             browser_artifacts(output, root/'deck.pdf')

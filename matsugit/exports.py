@@ -238,6 +238,9 @@ def color_reference(pandoc, directory, palette):
 
 
 def export_file(settings, kind, output=None, *, sync_folder=False, reference=None, source_text=None, replace=False, view='slides'):
+    from .export_boundary import audience_name
+    audience = settings.get('audience')
+    suffix = '-' + audience_name(audience) if audience is not None else ''
     if kind not in ('html', 'zip', 'pptx', 'pdf'):
         raise Error('Supported export formats: html, zip, pptx, pdf')
     if view not in ('document', 'slides'):
@@ -250,7 +253,7 @@ def export_file(settings, kind, output=None, *, sync_folder=False, reference=Non
         directory = global_settings().get('export_directory')
         if not directory or not Path(directory).expanduser().is_dir():
             raise Error('Configure an existing folder with matsugit export-folder /path/to/OneDrive/Decks')
-        output = Path(directory).expanduser() / (settings['slug'] + ('-document' if view == 'document' else '') + '.' + kind)
+        output = Path(directory).expanduser() / (settings['slug'] + suffix + ('-document' if view == 'document' else '') + '.' + kind)
     if output is None:
         raise Error('Choose --output FILE or --sync-folder')
     output = Path(output).expanduser().absolute()

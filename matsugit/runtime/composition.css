@@ -1,0 +1,65 @@
+/* Opt-in geometry. Leave invisible Reveal sections, documents and handouts alone. */
+.reveal {
+  --ff-ink: var(--r-main-color, #202620);
+  --ff-accent: var(--r-link-color, #17665c);
+  --ff-data: #2859a6;
+  --ff-rule: #d6e0df;
+}
+.reveal .slides .ff-content > h2,
+.reveal .slides .ff-section > h2,
+.reveal .slides .ff-claim,
+.reveal .slides .ff-takeaway { text-wrap: balance; }
+.reveal .slides .ff-claim, .reveal .slides li::marker,
+.reveal .slides .ff-division-heading { color: var(--ff-accent); }
+.reveal .slides .ff-metrics .ff-region > p:first-of-type strong { color: var(--ff-data); }
+.reveal .slides .ff-region + .ff-region { border-color: var(--ff-rule); }
+.reveal .slides section:is(.cover,.statement,.ff-section,#title-slide) {
+  height: var(--slide-height, 100%); box-sizing: border-box; align-content: safe center;
+}
+.reveal .slides section:is(.statement,.ff-section) > h2 {
+  color: var(--ff-accent); line-height: 1.18; font-weight: 650;
+}
+.reveal .slides section:not(.quote) .ff-body > blockquote {
+  box-sizing: border-box; margin: .8em 0 0; width: 100%; padding: .2em 0 .2em .85em;
+  border: 0; border-inline-start: .12em solid var(--ff-accent); box-shadow: none;
+  font-size: 1.12em; font-style: normal; line-height: 1.4; color: var(--ff-ink);
+}
+.reveal .slides section:not(.quote) .ff-body > blockquote > p { margin: 0; }
+.reveal .slides section:not(.compact,.tight,.dense,.no-fit) .ff-body
+  table:not(.data-table table,.content-table table,.ff-prose-matrix table,.ff-compact-table table) {
+  width: 100%; margin-inline: 0; font-size: max(20px,.84em); line-height: 1.32;
+}
+.reveal .slides .ff-body table:not(.data-table table) thead th {
+  background: color-mix(in srgb,var(--ff-accent) 7%,transparent);
+  color: var(--ff-ink); border-bottom: 2px solid var(--ff-accent); font-weight: 600;
+}
+.reveal .slides .ff-body table:not(.data-table table) tbody :is(th,td) {
+  border-color: var(--ff-rule); vertical-align: top;
+}
+/* Reserve the conclusion first. Overfull prose remains reachable and is
+   still flagged by the fit check. Never turn an overflow into a clipped PDF. */
+.reveal .slides section.ff-content:is(.present,.scroll-page *,.pdf-page *):not(.quote,.cover,.no-fit,[data-fit="off"]):has(> .ff-takeaway) {
+  display: flex !important; flex-direction: column; box-sizing: border-box;
+  height: var(--slide-height,100%); padding-block-end: 24px;
+}
+.reveal .slides .ff-content:has(> .ff-takeaway) > :is(h2,.ff-claim,.ff-takeaway) { flex: none; }
+.reveal .slides .ff-content:has(> .ff-takeaway) > .ff-body {
+  flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain;
+}
+@media print {
+  .reveal .slides .ff-content:has(> .ff-takeaway) > .ff-body { flex-shrink: 0; overflow: visible; }
+}
+/* Quarto measures before showing the SVG. Theme the labels before that
+   measurement, not with a post-render transform that could cut them off. */
+.reveal .ff-diagram {
+  --mermaid-font-family: var(--r-main-font, system-ui, sans-serif);
+  --mermaid-font-weight: 500;
+  --mermaid-fg-color: var(--ff-ink);
+  --mermaid-label-fg-color: var(--ff-ink);
+  --mermaid-edge-color: var(--ff-accent);
+  --mermaid-node-bg-color: color-mix(in srgb,var(--ff-accent) 7%,white);
+  --mermaid-node-fg-color: var(--ff-accent);
+}
+.reveal .ff-diagram svg.mermaid-js :is(.label,.nodeLabel,.edgeLabel) {
+  font-family: var(--mermaid-font-family) !important; color: var(--ff-ink) !important;
+}

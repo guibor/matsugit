@@ -24,7 +24,7 @@ for manifest_file in sorted(manifests.values()):
     settings['handout'] = bool(manifest.get('handout'))
     settings["source_root"] = source.parent
     destination = public / source.parent.name
-    render(settings, destination, edit_url=manifest.get("edit_url"))
+    render(settings, destination, edit_url=manifest.get("edit_url"), publication_repo=Path.cwd())
     check_build(source, destination, settings['handout'], os.getenv('CI_COMMIT_SHA') or os.getenv('GITHUB_SHA'))
 links = ''.join(f'<li><a href="{p.parent.name}/index.html">{html.escape(p.parent.name)}</a></li>'
                 for p in sorted(manifests.values()))

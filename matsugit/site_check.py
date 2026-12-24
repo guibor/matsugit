@@ -46,17 +46,60 @@ def check_output(path, kind):
     return digest.hexdigest()
 
 
+def output_stamp(revision, source_key, kind):
+    """Opaque tag for a reader who knows the exact source, revision and format."""
+    value = hashlib.sha256(f'{revision}:{source_key}:{kind}'.encode()).hexdigest()
+    return f'<meta name="matsugit-output" content="{value}">'.encode()
+
+
+def stamp_file(path, revision, source_key, kind):
+    # Quarto may embed megabytes of CSS. Put the marker before it, copying
+    # the rest as bytes, without materializing a large standalone deck.
+    import os
+    import shutil
+    import tempfile
+    if not re.fullmatch(r'(?:[a-f0-9]{40}|[a-f0-9]{64})', revision or ''):
+        return
+    stamp = output_stamp(revision, source_key, kind)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f'Missing or linked output: {path}')
+    temp = None
+    try:
+        with path.open('rb') as src:
+            prefix = src.read(8192)
+            head = re.search(rb'<head(?:\s[^<>]*)?>', prefix, re.I)
+            if not head:
+                return
+            if prefix[head.end():].startswith(b'\n' + stamp):
+                return
+            if b'<meta name="matsugit-output"' in prefix:
+                raise ValueError('The output already carries a different build identity')
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as dest:
+                temp = Path(dest.name)
+                dest.write(prefix[:head.end()] + b'\n' + stamp + prefix[head.end():])
+                shutil.copyfileobj(src, dest)
+        shutil.copymode(path, temp)
+        os.replace(temp, path)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
 def check_build(source, folder, handout, revision):
     expected = {'document': 'index.html', 'slides': 'slides.html'}
     if handout:
         expected['handout'] = 'handout.html'
+    source_key = None
+    if re.fullmatch(r'(?:[a-f0-9]{40}|[a-f0-9]{64})', revision or ''):
+        source_key = hashlib.sha256(source.relative_to(Path.cwd().resolve()).as_posix().encode()).hexdigest()
+        for kind, name in expected.items():
+            stamp_file(folder / name, revision, source_key, kind)
     files = {kind: check_output(folder / name, kind) for kind, name in expected.items()}
     print(f'Checked {folder.name}: {", ".join(expected.values())}', flush=True)
-    if not re.fullmatch(r'(?:[a-f0-9]{40}|[a-f0-9]{64})', revision or ''):
+    if not source_key:
         return
     # Keep proof in the job artifacts, outside the public site. No source text,
     # names, URLs or working paths are needed by the workspace.
-    source_key = hashlib.sha256(source.relative_to(Path.cwd().resolve()).as_posix().encode()).hexdigest()
     reports = Path('.matsugit-ci/reports')
     reports.mkdir(exist_ok=True)
     if reports.is_symlink():

@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from matsugit.core import Error, ResourceHTML, config, expand_runtime, git, inside, normalize, read_json, render, run, write_json
 from matsugit.publish import check_destination, identity, preflight, publish, setup_ci
-from matsugit.site_check import check_output
+from matsugit.site_check import check_output, output_stamp
 
 
 class CoreTests(unittest.TestCase):
@@ -220,6 +220,8 @@ class RenderTests(CoreTests):
         self.assertIn('matsugit-pocket-outline', (out/'index.html').read_text())
         for name in ("index.html", "slides.html"):
             self.assertIn("Latest revision from browser editor", (out / name).read_text())
+            kind = 'document' if name == 'index.html' else 'slides'
+            self.assertIn(output_stamp('b'*40, key, kind), (out / name).read_bytes()[:8192])
         self.assertIn('href="https://example.invalid/edit"', (out / "index.html").read_text())
 
     def test_real_html_and_slides_keep_spans_unicode_code_and_links(self):

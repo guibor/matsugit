@@ -28,3 +28,13 @@ test('links still reject credentials, script URLs and whitespace', () => {
   for (const url of ['javascript:alert(1)', 'http://user:secret@example.invalid', 'https://example.invalid/\n'])
     assert.deepEqual(publishedLinks({links: {slides: url}}), []);
 });
+
+test('per-file evidence overrides a general deployment claim without affecting other formats', () => {
+  const receipt = {stage:'published', links:{document:'https://example.invalid/d',slides:'https://example.invalid/s'},
+    live_outputs:{document:'current', slides:'missing'}};
+  assert.deepEqual(publishedLinks(receipt).map(link=>link.detail),
+    ['not found on the site','live at the last sent revision']);
+  receipt.live_outputs={document:'different',slides:'unverified'};
+  assert.deepEqual(publishedLinks(receipt).map(link=>link.detail),
+    ['could not verify this file','different file on the site']);
+});

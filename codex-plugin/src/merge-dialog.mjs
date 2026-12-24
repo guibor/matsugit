@@ -12,6 +12,8 @@ export function mergeDialog() {
     const remaining = conflicts.length - choices.filter(value => typeof value === 'string').length;
     $('merge-count').textContent = conflicts.length ? `Passage ${position + 1} of ${conflicts.length} (${remaining} to review)` : 'No overlapping edits';
     $('merge-apply').disabled = busy || remaining > 0;
+    $('merge-all').hidden = conflicts.length < 2;
+    $('merge-all').disabled = busy || !remaining;
     $('merge-previous').disabled = busy || position === 0;
     $('merge-next').disabled = busy || position >= conflicts.length - 1;
     for (const id of ['merge-mine', 'merge-file', 'merge-both', 'merge-cancel', 'merge-recheck', 'merge-versions']) $(id).disabled = busy;
@@ -34,6 +36,11 @@ export function mergeDialog() {
   function choose(value) { choices[position] = value; $('merge-result').value = value; controls(); }
   $('merge-mine').onclick = () => choose(conflicts[position].local);
   $('merge-file').onclick = () => choose(conflicts[position].incoming);
+  $('merge-all').onclick = () => {
+    choices = conflicts.map((part, i) => choices[i] ?? part.incoming);
+    $('merge-preview').open = true;
+    show();
+  };
   $('merge-both').onclick = () => {
     const {local, incoming} = conflicts[position];
     choose(local + (local && incoming && !local.endsWith('\n') ? '\n' : '') + incoming);

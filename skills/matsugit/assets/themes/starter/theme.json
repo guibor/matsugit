@@ -1,5 +1,6 @@
 {
   "document": "document.css",
+  "layout-version": 2,
   "slides": "slides.scss",
   "charts": "charts.json",
   "diagrams": "diagrams.json",

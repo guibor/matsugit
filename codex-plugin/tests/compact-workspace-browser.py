@@ -36,8 +36,14 @@ def exercise(page, frame):
         assert frame.evaluate("document.documentElement.scrollWidth<=innerWidth")
     frame.locator('#split-view').click()
     assert frame.locator('#preview-pane').is_visible()
+    assert frame.locator('button[data-layout=source]').get_attribute('aria-pressed')=='true'
     frame.locator('#split-view').click()
     assert not frame.locator('#preview-pane').is_visible()
+    frame.get_by_role('button',name='Read',exact=True).click()
+    assert not frame.locator('#insert').is_visible()
+    assert frame.locator('[data-format=slides]').get_attribute('aria-pressed')=='true'
+    frame.locator('button[data-layout=source]').click()
+    assert frame.locator('#insert').is_visible()
     assert frame.evaluate('matsugitWorkspace.editor.state.doc.toString()') == source == file.read_text()
     print('Compact controls: 5 widths, preview preferences, More, split toggle and draft intact.')
 

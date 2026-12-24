@@ -2,7 +2,7 @@
 // and one next step, and drives the existing reviewed operations underneath:
 // publish without moving the source, two-way exchange inside a repository, pull when only
 // someone else changed the deck. Nothing is sent without the final click.
-import {createElement, Share2, X, Copy, Check, LoaderCircle, Presentation, FileText, ExternalLink} from 'lucide';
+import {createElement, Share2, X, Copy, Check, LoaderCircle, Presentation, FileText, ExternalLink, RefreshCw} from 'lucide';
 import {mergeResult} from './merge-result.mjs';
 import {copyLink} from './copy-link.mjs';
 
@@ -20,11 +20,13 @@ export const shareLabel = label => BUTTON[label] || 'Share';
 // The places a shared deck can be opened, most useful first.
 export function publishedLinks(receipt) {
   const links = receipt?.links || {}, host = receipt?.provider === 'github' ? 'GitHub' : 'GitLab';
-  const siteDetail = key => receipt?.built_outputs?.[key]
+  const live = new Map([['current','live at the last sent revision'], ['different','different file on the site'],
+    ['missing','not found on the site'], ['unverified','could not verify this file']]);
+  const siteDetail = key => live.get(receipt?.live_outputs?.[key]) || (receipt?.built_outputs?.[key]
     ? (receipt.stage === 'published' ? 'file built; site deployed' : 'file built; deployment not verified')
     : receipt?.stage === 'published' ? 'site deployed; file not checked'
     : receipt?.stage === 'failed' || receipt?.deployment_error ? 'previous version, if available'
-    : 'build not verified; may show an older version';
+    : 'build not verified; may show an older version');
   return [
     links.slides && {key: 'slides', label: 'Slides', detail: siteDetail('slides'), url: links.slides},
     links.document && {key: 'document', label: 'Document', detail: siteDetail('document'), url: links.document},
@@ -45,6 +47,9 @@ export function share({call, state, text, dirty, save, run, pull, lock, isBusy, 
   const compare=document.createElement('button');
   compare.type='button';compare.hidden=true;compare.textContent='Compare versions';
   go.before(compare);
+  const passages = document.createElement('button');
+  passages.type = 'button'; passages.hidden = true; passages.textContent = 'Choose passages';
+  go.before(passages);
   function offerComparison(before,after,labels) {
     if (!compareSnapshots || before===after || typeof before!=='string' || typeof after!=='string') return;
     const captured=text(),owner=view(),sequence=visit;
@@ -119,9 +124,34 @@ export function share({call, state, text, dirty, save, run, pull, lock, isBusy, 
   }
   window.addEventListener('focus', checkIncoming);
   document.addEventListener('visibilitychange', checkIncoming);
+  const verify = $('share-check-files');
+  verify.prepend(createElement(RefreshCw));
+  let checkedFiles;
+  verify.onclick = async () => {
+    if (isBusy() || verify.disabled) return;
+    const owner = view(), opened = visit, revision = publication.receipt()?.revision;
+    verify.disabled = true;
+    verify.lastChild.textContent = 'Checking files...';
+    try {
+      const {result} = await run('check-live-files', {}, progress);
+      if (opened !== visit || owner !== view() || !dialog.open) return;
+      if (result.revision !== revision || revision !== publication.receipt()?.revision)
+        throw Error('The shared version changed. Check the files again.');
+      checkedFiles = {owner, opened, ...result};
+      progress.textContent = '';
+      paintLinks(knownLinks());
+    } catch (error) {
+      if (opened === visit && owner === view()) progress.textContent = error.message;
+    } finally {
+      verify.disabled = false;
+      verify.lastChild.textContent = 'Check live files';
+    }
+  };
   const knownLinks = () => {
     const receipt = publication.receipt(), local = contextOwner === view() ? context : null;
-    return publishedLinks({...local, ...receipt, links: {...local?.links, ...receipt?.links}});
+    const live_outputs = checkedFiles?.owner === view() && checkedFiles?.opened === visit &&
+      checkedFiles?.revision === receipt?.revision ? checkedFiles?.live_outputs : null;
+    return publishedLinks({...local, ...receipt, live_outputs, links: {...local?.links, ...receipt?.links}});
   };
   // The three things sharing does, always in the same order, so the reader can
   // see what has happened and what the button will do next.
@@ -144,6 +174,9 @@ export function share({call, state, text, dirty, save, run, pull, lock, isBusy, 
   }
   // Each link opens in the browser through the host, with its own copy button.
   function paintLinks(list) {
+    const receipt = publication.receipt();
+    verify.hidden = !list.some(item => receipt?.checkable_outputs?.includes(item.key) && item.url === receipt.links?.[item.key]);
+    verify.title = 'Check the last sent files at ' + (receipt?.site_url || '') + ' without signing in';
     const signature = JSON.stringify(list);
     if (signature === linkSignature) return;
     linkSignature = signature;
@@ -166,6 +199,7 @@ export function share({call, state, text, dirty, save, run, pull, lock, isBusy, 
   }
   function paint({title, detail = '', action = '', next = null, link = null, linkLabel = 'Open the shared deck', pick = false, steps = null, outcome = false, links = knownLinks()}) {
     compare.hidden=true;compare.onclick=null;
+    passages.hidden=true; passages.onclick=null;
     paintLinks(links);
     $('share-title').textContent = title; $('share-detail').textContent = detail;
     go.hidden = !action; go.textContent = action; step = next;
@@ -274,6 +308,7 @@ export function share({call, state, text, dirty, save, run, pull, lock, isBusy, 
           paint({title: 'Not shared yet', detail: 'No project is connected on this computer. Connect your GitLab or GitHub project once; after that, sharing is one click.', action: 'Connect a project...', next: 'connect'});
           return;
         }
+        if (previous?.snapshot && previous.target === select.value && !dirty() && await receiveCopy(current)) return;
         paint({title: previous?.revision ? 'Review publication' : 'Not shared yet', detail: (previous?.revision
           ? 'Your source stays on this computer. Review the destination before updating the shared page.'
           : 'Choose the project where people should read this file. Your original stays here.') + (dirty() ? '\n\nYour unsaved changes are saved first.' : ''),
@@ -284,6 +319,58 @@ export function share({call, state, text, dirty, save, run, pull, lock, isBusy, 
       } else await check(current);
     } catch (error) { if (current === visit) fail(error); }
     finally { lock(false); }
+  }
+
+  async function receiveCopy(current) {
+    paint({title:'Checking the shared copy...'});
+    const job = await run('copy-plan', {}, progress), data = job.result;
+    if (current !== visit || contextOwner !== view()) return true;
+    if (data.status !== 'updates-available') return false;
+    const {base,local,incoming:theirs} = data, owner = view();
+    const stale = () => owner !== view() || dirty() || state.conflict || local !== text();
+    if (stale()) throw Error('Your draft changed while checking. Reopen Share to compare.');
+    const {merge} = await call('matsugit_merge', {base, local, incoming:theirs});
+    if (current !== visit || stale()) return true;
+    const result = merge.conflicts ? null : mergeResult(merge);
+    const apply = async selected => {
+      if (stale()) throw Error('Your draft changed. Nothing was replaced. Reopen Share to compare.');
+      lock(true);
+      try {
+        const applied = await run('copy-apply', {plan:job.job, text:selected}, progress);
+        if (owner !== view()) return;
+        incoming = false; generation++; paintIncoming();
+        const refreshed = !stale() && await reload(false, true, applied.result.etag, true);
+        if (dialog.open) dialog.close();
+        notice(refreshed ? 'Reviewed changes saved here. Nothing was sent.' :
+          'Your file was updated. Review the open draft before saving.');
+      } finally { lock(false); }
+    };
+    const choose = async () => {
+      if (current !== visit || stale() || isBusy()) return;
+      let changes = merge;
+      if (!merge.conflicts) {
+        const diff = await call('matsugit_merge', {base:local, local, incoming:result});
+        if (current !== visit || stale() || isBusy()) return;
+        changes = {segments:diff.merge.external.map(part => 'text' in part ? part :
+          {base:part.before, local:part.before, incoming:part.after, line:part.line})};
+      }
+      dialog.close();
+      mergeReview.open(changes, apply, () => {}, {title:'Changes to the shared copy',
+        applyLabel:'Save reviewed file', localLabel:'Your original', incomingLabel:'Shared version',
+        incomingChoice:'Take theirs', status:'Review before saving. Nothing will be sent.',
+        progress:'Rechecking both versions...', recheck:()=>$('share').click()});
+    };
+    context.receive = merge.conflicts ? choose : () => apply(result);
+    const conflict = !!merge.conflicts;
+    paint({title:conflict ? 'You both edited the same passage' : 'The shared copy changed',
+      detail:conflict ? 'Choose which wording to keep. Independent changes are combined.' :
+        'Keep your local edits and bring in their changes. This saves your original here without sending it.',
+      action:conflict ? 'Compare and choose' : 'Accept changes', next:'receive-copy'});
+    if (!conflict && result !== local) {
+      passages.hidden = false; passages.onclick = () => choose().catch(fail);
+    }
+    offerComparison(local, result ?? theirs, ['Your original', conflict ? 'Shared version' : 'Combined version']);
+    return true;
   }
 
   async function check(current) {
@@ -350,6 +437,10 @@ export function share({call, state, text, dirty, save, run, pull, lock, isBusy, 
   go.onclick = async () => {
     if (isBusy() || !step) return;
     const current = visit, doing = step;
+    if (doing === 'receive-copy') {
+      try { await context.receive(); } catch (error) { if (current === visit) fail(error); }
+      return;
+    }
     if (doing === 'recheck') return begin();
     if (doing === 'connect') { dialog.close(); $('publish').click(); return; }
     if (doing === 'resolve') {
@@ -371,6 +462,8 @@ export function share({call, state, text, dirty, save, run, pull, lock, isBusy, 
         await saved();
         const args = {...snapshot(), target: $('share-destination').value, build: 'ci', move_source: false};
         context.label = $('share-destination').selectedOptions[0]?.dataset.label || context.label;
+        const previous = publication.receipt();
+        if (previous?.snapshot && previous.target === args.target && await receiveCopy(current)) return;
         const job = await run('plan', args, progress);
         if (current !== visit) return;
         const data = job.result;

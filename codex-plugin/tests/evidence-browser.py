@@ -52,6 +52,17 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             check_tools(page,slides)
             page.keyboard.press('/')
             page.get_by_role('dialog',name='Find').wait_for()
+            assert not page.get_by_role('button',name='Changes',exact=True).count()
+            page.keyboard.press('Escape')
+            page.locator('dialog.ff-reader[open]').wait_for(state='hidden')
+            page.evaluate("""()=>{
+              const el=document.createElement('meta'); el.name='matsugit-changes';
+              el.content=JSON.stringify({method:'updated',notInPage:'added'});document.head.append(el);
+            }""")
+            page.keyboard.press('/')
+            page.get_by_role('button',name='Changes',exact=True).click()
+            assert page.get_by_text('Updated:',exact=True).count()==1
+            assert 'previous source revision' in page.locator('.ff-reader[open]').inner_text()
             page.keyboard.press('Escape')
             page.locator('dialog.ff-reader[open]').wait_for(state='hidden')
             link=page.locator('a.evidence').first
@@ -71,6 +82,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             dlg.get_by_text('Go to source').click()
             if slides:
                 page.wait_for_function("Reveal.getCurrentSlide().id==='method'")
+                assert page.locator('.reveal > .footer a.matsugit-document-link').first.evaluate("""a=>{
+                    a.dispatchEvent(new Event('pointerover',{bubbles:true}));return a.hash==='#method'
+                }""")
                 page.get_by_role('button',name='Inspect',exact=True).wait_for()
                 check_tools(page,slides)
                 assert page.locator('#method .ff-diff-row').count()==2, page.locator('#method').evaluate_all("els=>els.map(el=>el.outerHTML.slice(0,1400))")
@@ -82,12 +96,26 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 dlg.get_by_role('button',name='1. Measure First station Second station').click()
             dlg.get_by_placeholder('Filter rows').fill('warm')
             assert '1 of 3 rows' in dlg.inner_text()
+            dlg.get_by_role('button',name='Expand',exact=True).click()
+            assert dlg.evaluate('d=>d.clientWidth>=innerWidth-2 && d.clientHeight>=innerHeight-2')
+            dlg.get_by_role('button',name='Restore size',exact=True).click()
+            assert dlg.get_by_placeholder('Filter rows').input_value()=='warm'
             dlg.get_by_placeholder('Filter rows').fill('')
             dlg.get_by_role('button',name='Measure',exact=True).click()
             assert 'Input' in dlg.locator('tbody tr').first.inner_text()
             dlg.locator('summary').click()
             dlg.locator('input[type=checkbox]').last.uncheck()
             assert dlg.locator('tbody tr').first.locator('td').last.is_hidden()
+            dlg.get_by_text('Close',exact=True).click()
+            assert before==page.locator('#method table').first.inner_text()
+            page.get_by_role('button',name='Inspect',exact=True).click()
+            if not slides:
+                dlg.get_by_role('button',name='1. Measure First station Second station').click()
+            dlg.get_by_text('Compare rows',exact=True).click()
+            dlg.get_by_label('Second row').select_option('2')
+            dlg.get_by_text('Differences only',exact=True).click()
+            assert dlg.locator('tbody tr:not(.ff-diff-row)').count()==0
+            assert dlg.evaluate('d=>d.scrollWidth<=d.clientWidth+1')
             dlg.get_by_text('Close',exact=True).click()
             assert before==page.locator('#method table').first.inner_text()
             page.get_by_role('button',name='Back',exact=True).click()
@@ -104,10 +132,39 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 page.locator('#checks .ff-expand').first.click()
                 assert 'joined yesterday' in dlg.inner_text()
                 dlg.get_by_text('Close').click()
+                ident=page.locator('#method tbody tr[data-ff-passage]').first.get_attribute('id')
+                assert ident
+                page.goto((out/'slides.html').as_uri()+'?matsugit-passage='+ident+'#/method')
+                page.wait_for_function("""() => {
+                  const target=document.querySelector('#method [data-ff-jump]');
+                  if (!target) return false;
+                  const r=target.getBoundingClientRect();
+                  return r.bottom>0 && r.top<innerHeight &&
+                    (Reveal.isScrollView?.() || Reveal.getCurrentSlide()?.id==='method');
+                }""")
+                assert page.locator('#method [data-ff-jump]').get_attribute('id')==ident
+                page.evaluate("Reveal.configure({transition:'none',scrollActivationWidth:null});Reveal.toggleScrollView?.(false)")
+                page.evaluate("Reveal.slide(Reveal.getIndices(document.getElementById('checks')).h)")
                 page.emulate_media(media='print')
                 assert page.locator('#checks .ff-expand').first.is_hidden()
                 assert 'joined yesterday' in page.locator('#checks table').inner_text()
             if not slides:
+                page.keyboard.press('/')
+                find=dlg.get_by_role('searchbox')
+                find.fill('warm')
+                assert dlg.locator('mark').count()>=1
+                find.press('ArrowDown')
+                assert dlg.locator('button[aria-current]').count()==1
+                assert 'first station' in dlg.locator('button[aria-current]').inner_text()
+                find.press('ArrowDown')
+                assert 'Warm samples' in dlg.locator('button[aria-current]').inner_text()
+                find.press('Enter')
+                page.wait_for_function("document.querySelector('#method [data-ff-passage]:target')!==null")
+                assert page.locator('.matsugit-nav a[href^="slides.html"]').first.evaluate("""a=>{
+                    a.dispatchEvent(new Event('pointerover',{bubbles:true})); return a.hash==='#/method';
+                }""")
+                page.reload()
+                page.wait_for_function("document.querySelector('#method [data-ff-passage]:target')!==null")
                 page.evaluate("""() => {
                   for(const alt of ['First view','Second view']) {
                     const image=document.createElement('img');
@@ -120,6 +177,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 dlg.get_by_label('Comparison position').press('ArrowRight')
                 assert dlg.get_by_label('Comparison position').input_value()=='51'
                 assert dlg.locator('img').count()==2
+                dlg.get_by_text('Side by side').click()
+                assert dlg.get_by_label('Comparison position').is_hidden()
+                assert dlg.locator('.ff-side-by-side img').count()==2
+                assert dlg.evaluate('d=>d.scrollWidth<=d.clientWidth+1')
                 dlg.get_by_text('Close',exact=True).click()
             page.emulate_media(media='print')
             assert page.locator('.ff-reader-tools').is_hidden()

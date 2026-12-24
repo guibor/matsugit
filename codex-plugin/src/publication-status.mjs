@@ -59,6 +59,11 @@ export function publicationStatus({call, state, hasUnsaved, demo, painted = () =
   };
   $('publication-check').onclick = () => read(true);
   return {
+    saved() {
+      // Refresh the local rename binding after an atomic save. Never ask a
+      // provider, or start another job for an ordinary unshared document.
+      if (receipt?.snapshot && !busy && !state.delivering) void read();
+    },
     update() {
       const next = state.session || state.uri;
       if (owner !== next) { owner = next; receipt = null; loaded = false; sequence++; base = undefined; }

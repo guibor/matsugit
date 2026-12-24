@@ -36,6 +36,10 @@ def document_update(source):
     """Check just this tracked file, only against its configured publishing remote."""
     from .targets import settings
     source = Path(source).expanduser().resolve(strict=True)
+    from .published_sync import review
+    incoming = review(source, check_only=True)
+    if incoming is not None:
+        return incoming
     for profile in settings().get('publish_targets', {}).values():
         if not isinstance(profile, dict) or not profile.get('repo'):
             continue

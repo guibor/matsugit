@@ -1,5 +1,8 @@
 /* Native title remains the fallback when scripting is unavailable. */
 (() => {
+  // Reveal can rewrite a deep link to the preceding slide while constructing
+  // its narrow, scrolling layout. Remember the requested route before setup.
+  const requestedRoute=location.hash;
   const selector = 'span.hover-note[title],span.hover-note[data-ff-note],a.evidence[href^="#"]';
   let active, box, timeout;
   function prepare(el) {
@@ -129,6 +132,23 @@
   }
   const host = () => document.fullscreenElement || document.body;
   let tools, back, modal, history = [];
+  function openSlide(slide,fragment) {
+    const page=slide?.closest('.scroll-page');
+    if (page && Reveal.isScrollView?.()) page.scrollIntoView({behavior:'instant',block:'start'});
+    else if (slide) {
+      const i=Reveal.getIndices(slide);
+      Reveal.slide(i.h,i.v,fragment);
+    }
+  }
+  function showPassage(el) {
+    document.querySelectorAll('[data-ff-jump]').forEach(node=>delete node.dataset.ffJump);
+    if (!el?.dataset.ffPassage) return;
+    el.dataset.ffJump='true';
+    const body=el.closest('.me-body,.ff-body');
+    if (body && body.scrollHeight>body.clientHeight) {
+      body.scrollTop=el.offsetTop-body.clientHeight/2;
+    }
+  }
   function locationOf(node) {
     const slide = node.closest('.slides section');
     if (slide && window.Reveal?.isReady()) return {slide, ...Reveal.getIndices()};
@@ -141,21 +161,22 @@
     back.hidden = false;
     const slide = target.closest('.slides section');
     if (slide && window.Reveal?.isReady()) {
-      const i = Reveal.getIndices(slide);
-      Reveal.slide(i.h,i.v);
+      openSlide(slide);
+      showPassage(target);
     } else {
+      target.dispatchEvent(new Event('matsugit-reveal',{bubbles:true}));
       for (let node=target;node;node=node.parentElement) {
         if (node.matches('details')) node.open = true;
       }
       if (target.id) location.hash = encodeURIComponent(target.id);
-      target.scrollIntoView({block:'start'});
+      target.scrollIntoView({block:target.dataset.ffPassage?'center':'start'});
     }
   }
   function goBack() {
     const prev = history.pop();
     if (!prev) return;
     back.hidden = !history.length;
-    if (prev.slide) window.Reveal?.slide(prev.h,prev.v,prev.f ?? -1);
+    if (prev.slide) openSlide(document.getElementById(prev.slide.id) || prev.slide,prev.f ?? -1);
     else {
       if (location.hash !== prev.hash) location.hash = prev.hash;
       requestAnimationFrame(()=>scrollTo(prev.x,prev.y));
@@ -207,7 +228,20 @@
     input.type='search'; input.placeholder='Search titles, text and explanations'; input.setAttribute('aria-label','Search this file');
     head.insertBefore(glossary,head.lastChild); body.append(input,list);
     const content=document.querySelector('.reveal .slides,main,article') || document.body;
-    const entries=[], terms=[];
+    const entries=[], terms=[], passages=[];
+    let changed={}, since='the previous source revision';
+    try {
+      const meta=document.querySelector('meta[name="matsugit-changes"]');
+      if (meta) changed=JSON.parse(meta.content)||{};
+      if (meta?.dataset.since==='publication') since='the previous publication';
+    } catch {}
+    const updates=command('Changes',()=>{
+      updates.setAttribute('aria-pressed',String(updates.getAttribute('aria-pressed')!=='true'));
+      glossary.setAttribute('aria-pressed','false');paint();input.focus();
+    });
+    updates.setAttribute('aria-pressed','false');
+    updates.title='New or updated sections since '+since;
+    glossary.addEventListener('click',()=>updates.setAttribute('aria-pressed','false'),true);
     for (const el of content.querySelectorAll('section[id],h1[id],h2[id],h3[id],h4[id],figure[id],table[id],.ff-chart[id],[data-ff-note]')) {
       if (el.closest('aside,.notes,.speaker-notes,.ff-reader,nav,.footer')) continue;
       if (el.dataset.ffNote) {
@@ -219,25 +253,57 @@
         entries.push({el,title,text});
       }
     }
+    for (const el of content.querySelectorAll('[data-ff-passage]')) {
+      const text=el.textContent.trim();
+      const title=label(el.closest('section')) || 'Passage';
+      if (text) passages.push({el,title,text});
+    }
     terms.sort((a,b)=>a.title.localeCompare(b.title));
+    const revisions=entries.filter(({el})=>['updated','added'].includes(changed[el.id]));
+    if (revisions.length) head.insertBefore(updates,glossary);
     const all=entries.concat(terms);
-    function paint() {
+    const counter=make('small');counter.setAttribute('role','status');body.insertBefore(counter,input);
+    let current=-1;
+    function paint(limit=75) {
       list.replaceChildren();
+      current=-1;
       const needle=input.value.toLocaleLowerCase().trim();
-      const items=glossary.getAttribute('aria-pressed')==='true' ? terms : all;
+      const glossaryOnly=glossary.getAttribute('aria-pressed')==='true';
+      const reviewing=updates.getAttribute('aria-pressed')==='true';
+      const items=reviewing?revisions:glossaryOnly?terms:needle && passages.length
+        ? [...entries.filter(e=>e.title.toLocaleLowerCase().includes(needle)),...terms,...passages]
+        : all;
+      let matches=0;
+      function highlight(node,text) {
+        const pos=needle?text.toLocaleLowerCase().indexOf(needle):-1;
+        if (pos<0) node.textContent=text;
+        else node.append(text.slice(0,pos),make('mark',text.slice(pos,pos+needle.length)),text.slice(pos+needle.length));
+      }
       for (const {el,title,text} of items) {
         const at=text.toLocaleLowerCase().indexOf(needle);
-        if (at<0 && !title.toLocaleLowerCase().includes(needle)) continue;
-        const button=command(title,()=>{
+        if (at<0 && (el.dataset.ffPassage || !title.toLocaleLowerCase().includes(needle))) continue;
+        if (++matches>limit) continue;
+        const button=command('',()=>{
           dlg.close(); jump(el,tools.querySelector('button:last-child'));
           if (el.dataset.ffNote) requestAnimationFrame(()=>el.focus({preventScroll:true}));
         });
+        highlight(button,title);
+        if (reviewing) button.prepend(make('span',changed[el.id]==='added'?'New: ':'Updated: '));
         const start=Math.max(0,at-36);
-        if (text) button.append(make('small',(start?'...':'')+text.slice(start,start+150)+(text.length>start+150?'...':'')));
+        if (text) {
+          const snippet=make('small');
+          highlight(snippet,(start?'...':'')+text.slice(start,start+150)+(text.length>start+150?'...':''));
+          button.append(snippet);
+        }
         const row=make('div');row.append(button);
         if (el.id && /^https?:$/.test(location.protocol)) {
           const url=new URL(location.href);
-          url.hash=(el.closest('.slides')?'/':'')+el.id;
+          // Reveal owns the slide route. Keep a usable slide link even when
+          // the passage has since been rewritten or its anchor disappeared.
+          const slide=el.closest('.slides section');
+          url.searchParams.delete('matsugit-passage');
+          if (slide && el.dataset.ffPassage) url.searchParams.set('matsugit-passage',el.id);
+          url.hash=(slide?'/':'')+encodeURIComponent(slide && el.dataset.ffPassage?slide.id:el.id);
           const link=make('a','Copy link'); link.href=url.href;
           link.setAttribute('aria-label','Copy link to '+title);
           link.onclick=async e=>{
@@ -257,10 +323,23 @@
         }
         list.append(row);
       }
-      if (!list.childElementCount) list.append(make('p',needle?'No matches':'No explanations in this view.'));
+      counter.textContent=matches ? matches+(matches===1?' result':' results') : needle?'No matches':'No explanations in this view.';
+      if (reviewing) counter.append(' since '+since);
+      if (matches>limit) list.append(command('Show more',()=>paint(limit+75)));
     }
-    input.oninput=paint;
-    input.onkeydown=e=>{ if(e.key==='Enter' && !e.isComposing) { e.preventDefault();list.querySelector('button')?.click(); } };
+    input.oninput=()=>paint();
+    input.onkeydown=e=>{
+      if (e.isComposing || !['ArrowDown','ArrowUp','Enter'].includes(e.key)) return;
+      const choices=list.querySelectorAll('div > button');
+      if (!choices.length) return;
+      e.preventDefault();
+      if (e.key==='Enter') return choices[Math.max(0,current)].click();
+      choices[current]?.removeAttribute('aria-current');
+      current=e.key==='ArrowDown'?(current+1)%choices.length:current<=0?choices.length-1:current-1;
+      choices[current].setAttribute('aria-current','true');
+      choices[current].scrollIntoView({block:'nearest'});
+      counter.textContent=(current+1)+' of '+choices.length;
+    };
     paint();input.focus();
   }
   function initSection(group) {
@@ -271,12 +350,85 @@
         const id=group.id+'-exhibit-'+(++index);
         if(!el.id && !document.getElementById(id)) el.id=id;
       }
+      // Link to the passage, not its position. Inserting a paragraph above
+      // it must not redirect a colleague to the wrong sentence.
+      for (const el of group.querySelectorAll('p,li,tr,figcaption')) {
+        if (el.closest('section')!==group || el.closest('aside,.notes,.speaker-notes,nav,.footer,header,pre') ||
+            el.parentElement.closest('tr,li,figcaption') || el.querySelector('table') || el.dataset.ffPassage) continue;
+        const text=el.textContent.trim().replace(/\s+/g,' ');
+        if (!text) continue;
+        if (!el.id) {
+          let value=5381;
+          for(let j=0;j<text.length;j++) value=(Math.imul(value,33)^text.charCodeAt(j))>>>0;
+          const id=group.id+'-p-'+value.toString(36);
+          if (!document.getElementById(id)) el.id=id;
+        }
+        el.dataset.ffPassage='true';
+      }
     }
     if (group.closest('.slides')) project(group);
   }
+  function maximize(dlg) {
+    dlg.classList.add('ff-inspector');
+    const toggle=readerButton('Expand','Expand to window',()=>{
+      const large=dlg.classList.toggle('ff-expanded');
+      toggle.innerHTML=icon(large?'Shrink':'Expand');
+      toggle.setAttribute('aria-label',large?'Restore size':'Expand');
+      toggle.title=large?'Restore size':'Expand to window';
+    });
+    const head=dlg.querySelector('header');
+    head.insertBefore(toggle,head.lastChild);
+  }
+  function rowComparison(rows,headings,origin) {
+    const {dlg,body}=panel('Compare rows',origin);
+    maximize(dlg);
+    const controls=make('div'), wrap=make('div'),table=make('table');
+    controls.className='ff-row-selectors';
+    wrap.className='ff-inspect-scroll';wrap.append(table);
+    const picks=['First row','Second row'].map((label,i)=>{
+      const select=make('select');
+      select.setAttribute('aria-label',label);
+      rows.forEach((row,j)=>select.add(new Option((j+1)+'. '+row.cells[0].textContent.trim().slice(0,100),String(j))));
+      select.selectedIndex=i;
+      select.onchange=()=>{
+        const other=picks[1-i];
+        if (other.value===select.value) other.selectedIndex=(select.selectedIndex+1)%rows.length;
+        paint();
+      };
+      controls.append(select);
+      return select;
+    });
+    const changes=command('Differences only',()=>{
+      changes.setAttribute('aria-pressed',String(changes.getAttribute('aria-pressed')!=='true'));
+      paint();
+    });
+    changes.setAttribute('aria-pressed','false');
+    const status=make('small');status.setAttribute('role','status');
+    function paint() {
+      const [a,b]=picks.map(p=>rows[p.selectedIndex]);
+      table.replaceChildren();
+      const header=table.createTHead().insertRow(), fields=table.createTBody();
+      for (const name of ['Field',...picks.map(p=>p.selectedOptions[0].text)]) header.append(make('th',name));
+      let n=0;
+      for (const [i,cell] of [...headings.cells].entries()) {
+        const text=[a,b].map(row=>row.cells[i].innerText.trim());
+        if (i===0 && headings.cells.length>1) continue;
+        const different=text[0]!==text[1];
+        if (different) n++;
+        else if (changes.getAttribute('aria-pressed')==='true') continue;
+        const row=fields.insertRow(),key=make('th',cell.textContent);
+        key.scope='row';
+        row.append(key,make('td',text[0]),make('td',text[1]));
+        if (different) row.className='ff-diff-row';
+      }
+      status.textContent=n===0?'No differences':n+(n===1?' field differs':' fields differ');
+    }
+    controls.append(changes);
+    body.append(controls,status,wrap);paint();picks[0].focus();
+  }
   function inspectTable(original,origin) {
     const {body,dlg}=panel(original.caption?.textContent.trim() || 'Explore table',origin);
-    dlg.classList.add('ff-inspector');
+    maximize(dlg);
     const table=excerpt(original);
     const rows=[...table.tBodies].flatMap(group=>[...group.rows]);
     const headings=table.tHead?.rows[0];
@@ -318,6 +470,10 @@
         sort.title='Sort by '+title; cell.replaceChildren(sort);
       }
       body.append(input,count,columns);
+      if (rows.length>1 && rows.length<=2000 && headings.cells.length>1) {
+        const compare=command('Compare rows',()=>rowComparison(rows,headings,origin));
+        columns.before(compare);
+      }
     }
     table.querySelectorAll('colgroup').forEach(group=>group.remove());
     const wrap=make('div');wrap.className='ff-inspect-scroll';wrap.append(table);body.append(wrap);
@@ -326,7 +482,7 @@
   function inspectImages(images,origin) {
     const pair=images.length===2;
     const {body,dlg}=panel(pair?'Compare images':images[0].alt||'Image',origin);
-    dlg.classList.add('ff-inspector');
+    maximize(dlg);
     const stage=make('div');stage.className=pair?'ff-wipe':'ff-inspect-scroll';
     for(const image of images) {
       const copy=make('img');copy.alt=image.alt;
@@ -344,6 +500,14 @@
     };
     control.oninput();
     label.append(pair?(images[0].alt||'First')+' / '+(images[1].alt||'Second'):'Zoom',control);
+    if (pair) {
+      const mode=command('Side by side',()=>{
+        const split=stage.classList.toggle('ff-side-by-side');
+        stage.classList.toggle('ff-wipe',!split);label.hidden=split;
+        mode.setAttribute('aria-pressed',String(split));
+      });
+      mode.setAttribute('aria-pressed','false');body.append(mode);
+    }
     body.append(label,stage);control.focus();
   }
   function exhibits() {
@@ -379,17 +543,20 @@
   // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
   // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   const icons={
+    Expand:'<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+    Shrink:'<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
     Back:'<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
     Inspect:'<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>'+
       '<path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>'+
       '<circle cx="12" cy="12" r="1"/><path d="M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0"/>',
     Find:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'
   };
+  const icon=name=>'<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+icons[name]+'</svg>';
   function readerButton(name, hint, run) {
     const button=command('',e=>{e.stopPropagation();run();});
     button.title=hint;
     button.setAttribute('aria-label',name);
-    button.innerHTML='<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+icons[name]+'</svg>';
+    button.innerHTML=icon(name);
     return button;
   }
   function dockReader() {
@@ -416,16 +583,61 @@
     function exhibit(){
       let id;
       try {id=decodeURIComponent(location.hash.replace(/^#\/?/,''));} catch {return;}
+      const mark=new URLSearchParams(location.search).get('matsugit-passage');
+      const node=mark && document.getElementById(mark);
+      if (node && id && node.closest('.slides section')?.id===id) showPassage(node);
       const el=document.getElementById(id);
-      if(!el?.matches('table,figure,.ff-chart')) return;
+      if(!el?.matches('table,figure,.ff-chart,[data-ff-passage]')) return;
       const slide=el.closest('.slides section');
       if (slide && window.Reveal?.isReady()) {
-        const p=Reveal.getIndices(slide); Reveal.slide(p.h,p.v);
-      } else if(!slide) el.scrollIntoView({block:'center'});
+        openSlide(slide);
+      } else if(!slide) {
+        el.dispatchEvent(new Event('matsugit-reveal',{bubbles:true}));
+        el.scrollIntoView({block:'center'});
+      }
     }
     window.addEventListener('hashchange',exhibit);
     window.addEventListener('load',exhibit);
     document.addEventListener('ready',exhibit,true);
+    if (requestedRoute.startsWith('#/')) {
+      const restore=()=>requestAnimationFrame(()=>{
+        if (!window.Reveal?.isScrollView?.()) return;
+        let id;
+        try { id=decodeURIComponent(requestedRoute.slice(2)); } catch { return; }
+        const target=document.getElementById(id);
+        const slide=target?.closest('.slides section');
+        if (!slide) return;
+        openSlide(slide);
+        const mark=new URLSearchParams(location.search).get('matsugit-passage');
+        const el=mark && document.getElementById(mark);
+        if (el && slide.contains(el)) showPassage(el);
+      });
+      if (window.Reveal?.isReady?.()) restore();
+      else document.addEventListener('ready',restore,{once:true,capture:true});
+    }
+    // Keep the original href for context menus and ordinary links until
+    // there is a current, named section in the corresponding format.
+    const links=new WeakMap();
+    const crossLink=e=>{
+      const a=e.target.closest?.('.matsugit-nav a,.me-doc-meta a,.reveal .footer a');
+      if (!a) return;
+      const base=links.get(a)||a.getAttribute('href');
+      if (!base || base.includes('#') || !/^(?:\.{0,2}\/)?[^:/\\?#]+\.html?$/.test(base)) return;
+      const slides=!!a.closest('.reveal');
+      if (!slides && !/(?:^|[ ._-])slides?\.html?$/i.test(base) && !/^(?:view |open )?slides$/i.test(a.textContent.trim())) return;
+      if (slides && !a.matches('.matsugit-document-link,.folioforge-document-link,.me-document-link') &&
+          !/^(?:view |open )?document$/i.test(a.textContent.trim())) return;
+      links.set(a,base);
+      const passage=document.querySelector('[data-ff-passage]:target');
+      const r=passage?.getBoundingClientRect();
+      const current=slides ? window.Reveal?.getCurrentSlide?.() :
+        (r && r.top<innerHeight && r.bottom>0 && passage.closest('section.level2[id]')) ||
+        [...document.querySelectorAll('main section.level2[id],article section.level2[id]')].findLast(s=>
+          s.getClientRects().length && s.getBoundingClientRect().top<Math.max(90,innerHeight*.35));
+      const id=slides?current?.id.replace(/-continuation-\d+$/,''):current?.id;
+      a.setAttribute('href',id && id!=='title-slide'?base+(slides?'#':'#/')+encodeURIComponent(id):base);
+    };
+    for(const event of ['focusin','pointerover','click','contextmenu']) document.addEventListener(event,crossLink,true);
     window.matsugitProject = project;
     tools=make('div');tools.className='ff-reader-tools';tools.setAttribute('role','group');
     tools.setAttribute('aria-label','Explore this file');
@@ -444,7 +656,7 @@
     document.addEventListener('slidechanged',()=>requestAnimationFrame(refresh),true);
     document.addEventListener('fullscreenchange',refresh);
     document.addEventListener('keydown',e=>{
-      if (modal || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
+      if (modal?.open || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
       if (e.key==='/' || (e.key==='Escape' && !active && history.length)) {
         e.preventDefault(); e.stopPropagation();
         if (e.key==='/') explore(); else goBack();

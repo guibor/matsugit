@@ -90,9 +90,8 @@ def blocks(node):
         return [blocks(item) for item in node]
     if not isinstance(node, dict):
         return node
-    node = deepcopy(node)
     if node.get('t') == 'Div' and 'agent-comment' in node['c'][0][1]:
-        return node
+        return deepcopy(node)
     if node.get('t') == 'BlockQuote' and node['c']:
         first, *rest = node['c']
         if first['t'] in ('Para', 'Plain'):
@@ -107,6 +106,8 @@ def blocks(node):
         attrs, children = node['c']
         options = dict(attrs[2])
         if 'ratio' in options:
+            node = deepcopy(node)
+            attrs = node['c'][0]
             if __package__:
                 from .layout import divisions
             else:

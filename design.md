@@ -1,5 +1,54 @@
 # matsugit design
 
+## One draft and multiple outputs (0.44)
+
+The editor owns the Markdown and its undo history. Preview origins are line
+and cell hints, never permission to write. Mapping requires equal multiplicity
+in the text and the pre-layout tree, a current revision and an exact match
+at the destination. Ambiguity takes the author back to the source. The visual
+editor uses transactions for spreadsheet paste, key numbers and paragraph
+moves. The existing structural checks protect the destination.
+
+One-use, typed review tickets separate selection proposals from outline
+proposals. Only the selected text, intent and instruction go to the chosen
+chat. Alternatives are inert data. Check the original document identity,
+selection, structure and replacement grammar before applying one undoable
+change. Diagram output is built from validated step labels, not model code.
+
+The visible preview keeps an inert mirror per format. A text patch updates
+the live frame and mirror; serialize the latter lazily. A recent exact
+reopen can replay plain slots in a checked full page only when the full
+page digest, structure, renderer signature, origins and the last snapshot
+all agree. Jobs stay temporary, bounded and file-specific. No preview cache
+is authoritative for an export, Git source, or save.
+
+Named views project explicit H2 groups before resource discovery. The same
+projection precedes HTML, PowerPoint, PDF and ZIP generation. The original
+and its editable Git copy are not exports of a view. The disclosure boundary
+is a selection aid, not access control. See the author guide for limitations.
+
+Publication receipts keep a private ID and the original destination. A path
+is preferred to an inode hint; reuse a hint only for the same unchanged
+file after a rename. Verify legacy ownership against a committed manifest.
+Review against the last pushed or explicitly reconciled remote blob, not
+the local file hash: the published copy can have normalized attachments.
+Revalidate the plan on apply and save a private before-image. Receiving an
+edit is never permission to push. Only a subsequent share updates the site.
+Only the registered site can be probed, and only on request. Check each
+file against its expected digest, or a CI stamp for that file and commit.
+An unavailable credential, redirect or missing stamp is not proof of success.
+
+Reader changes compare bounded committed sources and emit current heading
+IDs and change types, never earlier content. Passage links are section-local
+and survive insertions above the passage, not arbitrary rewrites. The reader
+never mutates the source table when sorting, filtering or comparing rows.
+CI can identify a previous deployment by its full commit ID; without that,
+label the comparison explicitly as the previous source revision.
+
+An on-demand slide scan measures a separate sandboxed copy of the current
+preview without changing navigation. Compare body sizes only across similar
+slides. Invalidate its findings on a new draft, theme or rendered base.
+
 Slide projection marks simple automatic tables before Quarto emits its own
 widths. The player measures intrinsic cell widths in the loaded theme and
 tries a bounded set of allocations before fitting type. Prefer fewer wraps

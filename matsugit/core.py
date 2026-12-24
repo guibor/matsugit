@@ -173,6 +173,14 @@ def config(source, overrides=None):
         if len(matches) == 1:
             target = matches[0]
     if not target and not (overrides.get('repo') or project.get('repo')):
+        if overrides.get('command') in ('publish', 'publish-plan') and not overrides.get('move_source'):
+            from .publication import saved
+            previous = saved(source)
+            if previous.get('snapshot') and previous.get('target'):
+                target = previous['target']
+                if target not in shared.get('publish_targets', {}):
+                    raise Error('Your previous publishing project is no longer connected. Choose a target explicitly.')
+    if not target and not (overrides.get('repo') or project.get('repo')):
         target = settings.get('default_publish_target')
     if target and (overrides.get('target') or overrides.get('command') in ('publish', 'publish-plan', 'setup-ci')):
         from .targets import resolve
@@ -182,6 +190,7 @@ def config(source, overrides=None):
     if overrides.get('share_source') and not settings.get('repo'):
         raise Error('Choose a publishing target (--target or --repo) first. Your source repository was not selected.')
     settings['move_source'] = bool(overrides.get('move_source'))  # Never enabled by document/project configuration.
+    settings['audience'] = overrides.get('audience')  # Explicit view selection only; never inherited by publishing.
     settings["source"] = source
     settings["source_root"] = root
     settings["repo"] = (root / Path(settings.get("repo", root)).expanduser()).resolve()
@@ -201,6 +210,7 @@ def config(source, overrides=None):
     for key, default in (("theme", env("MATSUGIT_DEFAULT_THEME", "default")), ("branch", "main"), ("remote", "origin"),
                          ("site_dir", site_dir), ("quarto", os.environ.get("QUARTO", "quarto"))):
         settings.setdefault(key, default)
+    settings['_implicit_slug'] = 'slug' not in settings
     settings.setdefault("slug", re.sub(r"[^\w-]+", "-", source.stem.lower()).strip("-"))
     relative(settings["site_dir"])
     if len(relative(settings["slug"]).parts) != 1:
@@ -315,6 +325,10 @@ def install_theme(settings, output):
         for asset in own.get('assets', []):
             files[asset] = inside(theme, asset)
         manifest.update({k:v for k,v in own.items() if k not in ('extends', 'assets')})
+        # Existing child themes may replace their parent's slide composition.
+        # Only the selected theme can opt into a new set of geometry rules.
+        if 'layout-version' not in own:
+            manifest.pop('layout-version', None)
         manifest['assets'] = sorted(set(files) - {manifest.get(k) for k in ('document', 'slides', 'charts', 'diagrams', 'powerpoint')})
         return manifest, files
     manifest, files = resolve(settings['theme'])
@@ -378,7 +392,10 @@ def normalize(settings, output, *, source_text=None, editable_source=True, for_e
         from .source import read, write_org, visible_sources
     else:
         from source import read, write_org, visible_sources
-    ast = visible_sources(read(text, fmt, pandoc, for_export=for_export))
+    audience=settings.get('audience')
+    if audience is not None:
+        settings=dict(settings,_snapshot_notes=True)
+    ast = visible_sources(read(text, fmt, pandoc, for_export=for_export, audience=audience))
     # Keep declarative display settings, not filters/includes/executable settings.
     ast["meta"] = display_metadata(ast.get("meta", {}))
     asset_limit = resource_limit('MATSUGIT_MAX_ASSET_BYTES', 128 * 1024 * 1024)
@@ -542,7 +559,7 @@ def math_html(node):
 
 
 def render(settings, output, edit_url=None, *, source_text=None,
-           formats=('document', 'slides'), _prepared=None, _transform=None):
+           formats=('document', 'slides'), _prepared=None, _transform=None, publication_repo=None):
     output = Path(output).resolve()
     if not formats or any(fmt not in ('document', 'slides') for fmt in formats):
         raise Error('Unknown render format')
@@ -604,10 +621,27 @@ def render(settings, output, edit_url=None, *, source_text=None,
     has_math = math_html(display_ast) != display_ast
     math_header = ('<script src="runtime/math-config.js"></script>\n'
                    '<script defer src="runtime/mathjax-tex-svg.js"></script>\n') if has_math else ''
+    composition = ('<link rel="stylesheet" href="runtime/composition.css">\n'
+                   if theme.get('layout-version') == 2 and 'slides' in formats else '')
+    changes = ''
+    if publication_repo and not settings.get('audience') and not _prepared:
+        if __package__:
+            from .export_boundary import revision_header
+            from .source import read, visible_notes, visible_sources
+        else:
+            from export_boundary import revision_header
+            from source import read, visible_notes, visible_sources
+        fmt = 'org' if settings['source'].suffix.lower() == '.org' else 'markdown'
+        try:
+            changes = revision_header(publication_repo, settings['source'],
+                lambda text: visible_notes(visible_sources(read(text, fmt, pandoc, for_export=True))))
+        except Error:
+            # An unreadable previous version must not break the new build.
+            changes = ''
     (output / "media-head.html").write_text(
         '<link rel="stylesheet" href="runtime/media.css">\n'
         '<link rel="stylesheet" href="runtime/canvas.css">\n'
-        '<link rel="stylesheet" href="runtime/layout.css">\n'
+        '<link rel="stylesheet" href="runtime/layout.css">\n' + composition + changes +
         '<link rel="stylesheet" href="runtime/document-fold.css">\n'
         '<script defer src="runtime/document-fold.js"></script>\n'
         '<script defer src="runtime/media.js"></script>\n'

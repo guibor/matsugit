@@ -23,7 +23,7 @@ export function applyChanges(document, changes) {
     const match = /^ff-preview-(start|end):(ffp-\d+)$/.exec(walker.currentNode.data);
     if (match) { const key = match[1] + ':' + match[2]; markers.set(key, [...(markers.get(key) || []), walker.currentNode]); }
   }
-  const updates = changes.map(({id, html}) => {
+  const updates = changes.map(({id, html, origin}) => {
     if (!/^ffp-\d+$/.test(id) || typeof html !== 'string') throw Error('Invalid preview region');
     const matches = document.querySelectorAll(`[data-ff-preview="${id}"]`);
     const start = markers.get('start:' + id) || [], end = markers.get('end:' + id) || [];
@@ -40,13 +40,17 @@ export function applyChanges(document, changes) {
         if (attr.name === 'href' && !/^(https?:\/\/|mailto:|tel:|#)/.test(attr.value)) throw Error('Unsupported preview link');
       }
     }
-    return {el: matches[0], start: start[0], end: end[0], content: template.content};
+    return {el: matches[0], start: start[0], end: end[0], content: template.content, origin};
   });
   // Validate the entire patch before mutating any region.
   const slides = new Set();
-  for (const {el, start, end, content} of updates) {
+  for (const {el, start, end, content, origin} of updates) {
     slides.add((el || start.parentElement).closest('section'));
-    if (el) el.replaceChildren(content);
+    if (el) {
+      el.replaceChildren(content);
+      if (origin===null) delete el.dataset.ffOrigin;
+      else if (origin!==undefined) el.dataset.ffOrigin=origin;
+    }
     else {
       const range = document.createRange(); range.setStartAfter(start); range.setEndBefore(end);
       range.deleteContents(); range.insertNode(content);
@@ -56,10 +60,26 @@ export function applyChanges(document, changes) {
   return slides;
 }
 
-export function patchedHtml(html, changes) {
-  const parsed = new DOMParser().parseFromString(html, 'text/html');
-  applyChanges(parsed, changes);
-  return '<!doctype html>' + parsed.documentElement.outerHTML;
+// Keep one inert, unmodified-by-Reveal document per format. Only a remount,
+// slide inspector or Story preview needs the complete HTML string again.
+export function previewBuffer() {
+  const html = {}, mirrors = new Map();
+  function replace(format, text) {
+    const item = {text};
+    mirrors.set(format,item);
+    Object.defineProperty(html,format,{enumerable:true,configurable:true,get() {
+      return item.text ??= '<!doctype html>' + item.parsed.documentElement.outerHTML;
+    }});
+  }
+  function patch(format, changes, indexed) {
+    const item=mirrors.get(format);
+    if (!item) throw Error('Preview base expired');
+    item.parsed ??= new DOMParser().parseFromString(item.text, 'text/html');
+    applyChanges(item.parsed,changes);
+    if (changes.length) item.text=null;
+    indexed(item.parsed);
+  }
+  return {html,replace,patch};
 }
 
 function navigation(format, position, token, headingKey, base, applyChanges) {
@@ -69,28 +89,29 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
   const post = data => parent.postMessage({...data, matsugitPreview: token}, '*');
   let temporary;
   function undoEcho() {
-    if (temporary?.node.isConnected) temporary.node.data = temporary.original;
+    for (const node of temporary?.nodes || []) if (node.isConnected) node.data=temporary.original;
     temporary = null;
   }
   window.addEventListener('message', event => {
     const data=event.data;
     if (event.source!==parent || data?.matsugitPreview!==token || data.base!==base || !Object.hasOwn(data,'echo')) return;
     if (presenting || !data.echo) return undoEcho();
-    const {original,value}=data.echo;
+    const {original,value,slots}=data.echo;
     if (typeof value!=='string' || value.length>1200 || typeof original!=='string') return;
-    if (temporary?.original!==original || !temporary?.node.isConnected) {
+    if (temporary?.original!==original || temporary.nodes.some(n=>!n.isConnected)) {
       undoEcho();
       const matches=[], walker=document.createTreeWalker(document.body,128);
       while(walker.nextNode()) {
         const start=walker.currentNode, node=start.nextSibling;
-        if (node?.nodeType===3 && node.data===original && /^ff-preview-start:ffp-\d+$/.test(start.data) &&
+        const id=/^ff-preview-start:(ff[ph]-\d+(?::0)?)$/.exec(start.data)?.[1];
+        if (node?.nodeType===3 && node.data===original && id && (!slots || slots.includes(id)) &&
             node.nextSibling?.nodeType===8 && node.nextSibling.data===start.data.replace('-start:', '-end:') &&
-            !node.parentElement.closest('table,pre,code,h1,h2,h3,h4,h5,h6,[role="heading"],.notes')) matches.push(node);
+            !node.parentElement.closest('table,pre,code,.notes')) matches.push(node);
       }
-      if (matches.length!==1) return;
-      temporary={node:matches[0],original};
+      if (!matches.length || matches.length!==(slots?.length ?? 1)) return;
+      temporary={nodes:matches,original};
     }
-    temporary.node.data=value;
+    for (const node of temporary.nodes) node.data=value;
   });
   for (const video of document.querySelectorAll('video')) {
     const note = document.createElement('div');
@@ -228,6 +249,43 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
     }).indexOf(el)};
   };
   let lastFitReport = '';
+  async function auditDeck() {
+    try {
+      const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+      const limit=Date.now()+10000;
+      while((document.readyState!=='complete' || !window.matsugitFit) && Date.now()<limit) await pause(50);
+      if(!window.matsugitFit) throw Error('Slide measurements are unavailable for this preview.');
+      await document.fonts.ready;
+      await window.MathJax?.startup?.promise;
+      Reveal.configure({transition:'none', autoSlide:0, autoPlayMedia:false, hash:false, history:false});
+      const pages=Reveal.getSlides(), total=pages.length, reports=[];
+      if(!total || total>500) throw Error('Whole-deck checks support 1 to 500 slides.');
+      for(let i=0;i<pages.length;i++) {
+        const slide=pages[i], index=Reveal.getIndices(slide);
+        Reveal.slide(index.h,index.v);
+        const pending=()=>slide.querySelector('pre.mermaid') || [...slide.querySelectorAll('img')].some(img=>!img.complete);
+        const until=Date.now()+2000;
+        while(pending() && Date.now()<until) await pause(50);
+        if (pending() || Reveal.getCurrentSlide()!==slide) continue;
+        await document.fonts.ready;
+        Reveal.layout();
+        window.matsugitFit.fitSlide(slide);
+        const report=window.matsugitFit.measure(slide);
+        if (report) {
+          const body=slide.querySelector('.ff-body,.me-body') || slide;
+          const family=slide.matches('.tight,.no-fit,[data-fit="off"],.ff-compact-table') ? null :
+            body.querySelector('table') ? 'table' : body.querySelector('.columns,.ff-columns,.ff-comparison') ?
+            'columns' : body.querySelector(':scope > ul,:scope > ol') ? 'list' : null;
+          reports.push({...report,family,heading:currentHeading()});
+        }
+        if(i%4===0) {
+          post({audit:{done:i+1,total}});
+          await pause(10);
+        }
+      }
+      post({audit:{reports,total}});
+    } catch(error) {post({audit:{error:error.message}});}
+  }
   window.addEventListener('matsugit-fit', event => {
     if (format !== 'slides') return;
     const report = {...event.detail, base, heading:currentHeading()};
@@ -279,19 +337,26 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
       if (hovered) post({previewText:null});
       hovered = null;
     };
-    document.addEventListener('pointerover', event => {
+    function offer(event, open=false) {
       // previewHtml flattens annotation spans to comment pairs. Keep the
       // theme's real paragraph and list structure intact, including on patches.
-      const slot = event.target.closest?.('p,li,h3,.ff-claim,.me-claim');
-      if (presenting || !slot || slot.childElementCount || slot.closest(
-        'a,button,table,pre,code,.notes,.speaker-notes,.slide-menu,.controls,h1,h2,[role="heading"]')) return clear();
-      if (slot === hovered) return;
-      if (![...slot.childNodes].some(n=>n.nodeType===8 && /^ff-preview-start:ffp-\d+$/.test(n.data))) return clear();
+      const slot = event.target.closest?.('p,li,td,th,h1,h2,h3,h4,h5,h6,[role="heading"],.ff-claim,.me-claim');
+      if (presenting || !slot || slot.closest('a,button,pre,code,.notes,.speaker-notes,.slide-menu,.controls') ||
+          [...slot.children].some(el=>!el.matches('strong,em,.anchorjs-link,.header-anchor'))) return clear();
+      if (!open && slot === hovered) return;
+      const start=[...slot.childNodes].find(n=>n.nodeType===8 && /^ff-preview-start:ff[ph]-/.test(n.data));
+      if (!start) return clear();
       const text = slot.textContent.trim();
       if (!text || text.length > 1200) return clear();
       hovered = slot;
       const {top,left,bottom} = slot.getBoundingClientRect();
-      post({previewText:{base,text,top,left,bottom}});
+      post({previewText:{base,text,top,left,bottom,id:start.data.replace('ff-preview-start:',''),open}});
+    }
+    document.addEventListener('pointerover', event=>offer(event));
+    document.addEventListener('click', event=>{
+      if (event.detail===1 && !event.defaultPrevented && !event.ctrlKey && !event.metaKey &&
+          event.target.closest(format==='slides'?'td,th,h3,h4,h5,h6':'td,th,h1,h2,h3,h4,h5,h6') &&
+          !event.target.closest('a,button,input,select,summary,[role=button]') && !window.getSelection()?.toString()) offer(event,true);
     });
     document.addEventListener('scroll',clear,true);
     window.addEventListener('resize',clear);
@@ -434,6 +499,7 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
           });
         }
         document.documentElement.classList.remove('matsugit-positioning');
+        if (position.audit) { void auditDeck(); return; }
         const ready = () => post({matsugitReady: true, base});
         if (position.variant || position.singleSlide || !innerWidth || !innerHeight) ready();
         else requestAnimationFrame(() => {
@@ -446,11 +512,30 @@ function navigation(format, position, token, headingKey, base, applyChanges) {
       if (Reveal.isReady()) restore(); else Reveal.on('ready', restore);
     };
     attach();
-  } else window.addEventListener('load', () => post({matsugitReady: true, base}));
+  } else window.addEventListener('load', () => {
+    if (position.sourceLine) {
+      const anchor=[...document.querySelectorAll('main [data-ff-origin],main [data-ff-heading]')]
+        .findLast(el=>parseInt(el.dataset.ffOrigin || el.dataset.ffHeading,10)<=position.sourceLine);
+      if (anchor) {
+        for (let p=anchor.parentElement; p; p=p.parentElement) if (p.tagName==='DETAILS') p.open=true;
+        anchor.scrollIntoView({block:'center'});
+      }
+    }
+    post({matsugitReady: true, base});
+  });
 }
 
-export function previewHtml(html, format, position, token = '', base = null) {
+export function previewHtml(html, format, position, token = '', base = null, indexed) {
   const parsed = new DOMParser().parseFromString(html, 'text/html');
+  indexed?.(parsed);
+  for (const el of parsed.querySelectorAll('[data-ff-heading]')) {
+    const heading=el.matches('section') ? el.querySelector(':scope > :is(h1,h2,h3,h4,h5,h6)') : el;
+    if (!heading || !/^\d+:0$/.test(el.dataset.ffHeading)) continue;
+    if (heading!==el && heading.dataset.ffHeading) continue;
+    const id='ffh-'+el.dataset.ffHeading;
+    heading.prepend(parsed.createComment('ff-preview-start:'+id));
+    heading.append(parsed.createComment('ff-preview-end:'+id));
+  }
   // Remove preview-only wrappers before display so theme selectors such as
   // `p > strong` retain exactly the export DOM hierarchy.
   for (const el of parsed.querySelectorAll('[data-ff-preview]')) {
@@ -477,6 +562,13 @@ export function previewHtml(html, format, position, token = '', base = null) {
   // section slides), menu, progress bar and Document link would disagree with it.
   // Exports and publication keep them.
   if (format === 'slides') {
+    if (position.audit) {
+      for(const media of parsed.querySelectorAll('video,audio')) {
+        media.removeAttribute('autoplay');
+        media.removeAttribute('data-autoplay');
+        media.setAttribute('muted','');
+      }
+    }
     const quiet = parsed.createElement('style');
     quiet.textContent = '.reveal .slide-number,.reveal .slide-menu-button,.reveal .progress,.reveal .footer .matsugit-document-link,.reveal .footer .folioforge-document-link{display:none!important}';
     // Reveal's initial responsive scroll snapshot can contain an undefined

@@ -148,7 +148,7 @@ def restore_org_parameters(ast, key, parameters):
     return ast
 
 
-def read(text, fmt, command, *, for_export=False):
+def read(text, fmt, command, *, for_export=False, audience=None):
     if __package__:
         from .sugar import markdown, blocks as authoring_blocks
     else:
@@ -160,7 +160,10 @@ def read(text, fmt, command, *, for_export=False):
         text, parameter_key, parameters = org_block_parameters(text)
     else:
         text = markdown(text)
-    ast = json.loads(pandoc(command, text, fmt, 'json'))
+    if audience is not None and fmt!='markdown':
+        raise ValueError('Named views require Markdown with explicit heading IDs.')
+    reader='markdown-auto_identifiers' if audience is not None else fmt
+    ast = json.loads(pandoc(command, text, reader, 'json'))
     if for_export:
         if __package__:
             from .export_boundary import exported
@@ -191,6 +194,12 @@ def read(text, fmt, command, *, for_export=False):
                 blocks.append(block)
         ast['blocks'] = org_blocks(blocks, command)
     ast = authoring_blocks(ast)
+    if audience is not None:
+        if __package__:
+            from .export_boundary import audience_view
+        else:
+            from export_boundary import audience_view
+        ast = audience_view(ast,audience)
     ast['meta'] = metadata(ast.get('meta', {}))
     return ast
 

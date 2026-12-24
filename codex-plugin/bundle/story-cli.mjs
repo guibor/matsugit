@@ -3641,10 +3641,10 @@ function finishLink(cx, content2, type, start, startPos) {
       content2.push(elt(Type.LinkMark, pos, endPos));
     }
   } else if (next == 91) {
-    let label = parseLinkLabel(text, startPos - cx.offset, cx.offset, false);
-    if (label) {
-      content2.push(label);
-      endPos = label.to;
+    let label2 = parseLinkLabel(text, startPos - cx.offset, cx.offset, false);
+    if (label2) {
+      content2.push(label2);
+      endPos = label2.to;
     }
   }
   return elt(type, start, endPos, content2);
@@ -4237,8 +4237,8 @@ var Emoji = {
 };
 
 // src/structure.mjs
-function headingKey(label) {
-  return label.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function headingKey(label2) {
+  return label2.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 function frontmatterLength(source) {
   return /^\uFEFF?(?:[ \t]*\r?\n)*---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(source)?.[0].length || 0;
@@ -4274,11 +4274,11 @@ var structure = typeof document === "undefined" ? parseStructure : outlineReader
 function parseStructure(source, org = false, tree = org ? null : parser.parse(source)) {
   const headings = [], literals = [], markers = [], blocks = [], breaks = [], exportEnds = [];
   const counts = /* @__PURE__ */ new Map();
-  const add = (from, to, level, label, topLevel = true) => {
-    const key = headingKey(label), identity = `${level}:${key}`;
+  const add = (from, to, level, label2, topLevel = true) => {
+    const key2 = headingKey(label2), identity = `${level}:${key2}`;
     const occurrence = counts.get(identity) || 0;
     counts.set(identity, occurrence + 1);
-    headings.push({ from, to, level, label, key, occurrence, topLevel });
+    headings.push({ from, to, level, label: label2, key: key2, occurrence, topLevel });
     markers.push({ from, role: ["Section", "Slide", "Claim", "Region"][level - 1] || "Heading" });
   };
   if (org) {
@@ -4334,19 +4334,19 @@ function parseStructure(source, org = false, tree = org ? null : parser.parse(so
         return false;
       }
     } });
-    let label = "", cursor = node.from;
+    let label2 = "", cursor = node.from;
     for (const [from, to] of omit) {
-      label += source.slice(cursor, from);
+      label2 += source.slice(cursor, from);
       cursor = to;
     }
-    label += source.slice(cursor, node.to);
-    label = label.replace(/\s+\{[^{}]*\}\s*$/, "").trim();
-    if (typeof document !== "undefined" && /[&<]/.test(label)) {
+    label2 += source.slice(cursor, node.to);
+    label2 = label2.replace(/\s+\{[^{}]*\}\s*$/, "").trim();
+    if (typeof document !== "undefined" && /[&<]/.test(label2)) {
       const decoder = document.createElement("textarea");
-      decoder.innerHTML = label;
-      label = decoder.value;
+      decoder.innerHTML = label2;
+      label2 = decoder.value;
     }
-    add(node.from, node.to, Number(match[1]), label, node.node.parent?.name === "Document");
+    add(node.from, node.to, Number(match[1]), label2, node.node.parent?.name === "Document");
     return false;
   } });
   let offset = 0, literal2 = 0;
@@ -4395,6 +4395,146 @@ function parseStructure(source, org = false, tree = org ? null : parser.parse(so
     exportEnd: exportEnds.find((item) => ![...blocks, ...stack.map((b) => ({ ...b, to: source.length }))].some((block) => item.from > block.from && item.from < block.to)),
     unfinished: stack.map((b) => ({ ...b, to: source.length }))
   };
+}
+
+// src/content-review.mjs
+var scalar = /^([+-]?\d{1,12}(?:\.\d{1,6})?)(%| days?| hours?| minutes?| ms| seconds?| km| users?)$/i;
+var field = (s) => s.trim().replace(/^\*\*(.*)\*\*$/, "$1");
+var key = (s) => s.toLowerCase().trim().replace(/\s+/g, " ");
+var cells = (row) => row.trim().slice(1, -1).split("|").map(field);
+var period = /^(?:20\d\d(?: Q[1-4])?|Q[1-4] 20\d\d)$/;
+var label = /^[\p{L}][\p{L}\p{N} -]{0,60}$/u;
+var requirement = /^(?:[A-Z][A-Z0-9_]{1,24}-\d{1,12})$/;
+var statuses = /* @__PURE__ */ new Set([
+  "draft",
+  "in review",
+  "approved",
+  "accepted",
+  "rejected",
+  "implemented",
+  "verified",
+  "deprecated",
+  "blocked",
+  "pending",
+  "open",
+  "closed",
+  "supported",
+  "not supported"
+]);
+var reference = (value) => value.replace(/^\[([A-Z\d_-]+)\]\([^)]+\)$/, "$1");
+function freshness(tables, issues) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const { fields, rows, chart, line } of tables) {
+    if (rows.length < 2 || !["year", "period", "date"].includes(key(fields[0]))) continue;
+    const id = JSON.stringify(fields.map(key));
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push({ rows, chart, line });
+  }
+  for (const pair of groups.values()) {
+    if (pair.length !== 2 || issues.length >= 20) continue;
+    const chart = pair.find((t2) => t2.chart), data = pair.find((t2) => !t2.chart);
+    if (!chart || !data || chart.rows.length >= data.rows.length) continue;
+    const dates = data.rows.map((r) => r.cells[0]);
+    const scale = [/^20\d\d$/, /^20\d\d Q[1-4]$/, /^20\d\d-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?$/].find((re) => dates.every((d) => re.test(d) && d.length === dates[0].length));
+    if (!scale || dates.some((d, i) => i && dates[i - 1] >= d)) continue;
+    const matches = chart.rows.every((row, i) => row.cells.every((v, j) => {
+      const other = data.rows[i].cells[j];
+      if (!j) return v === other;
+      return /^-?\d+(?:\.\d+)?$/.test(v) && (v === other || v + chart.chart.attrs.unit === other);
+    }));
+    if (!matches) continue;
+    issues.push({
+      line: chart.line,
+      other: data.rows.at(-1).line,
+      message: "The chart ends in " + chart.rows.at(-1).cells[0] + ". The matching table continues to " + dates.at(-1) + "."
+    });
+  }
+}
+function evidenceReview(lines, charts = []) {
+  const records = /* @__PURE__ */ new Map(), issues = [], claims = [], tables = [], requirements = /* @__PURE__ */ new Map();
+  const remember = (name2, when, value, line) => {
+    if (!label.test(name2) || when && !period.test(when) || !scalar.test(value)) return;
+    const id = key(name2) + "|" + key(when);
+    records.set(id, records.has(id) ? null : { line, value });
+  };
+  let header, start = -2;
+  for (const line of lines) {
+    const s = line.text.trim();
+    if (s.startsWith("|") && s.endsWith("|") && s.length < 4096 && !s.includes("\\|")) {
+      if (line.index !== start + 1) header = null;
+      start = line.index;
+      const row = cells(s);
+      if (!header) {
+        header = { fields: row, separator: false, line, rows: [] };
+        continue;
+      }
+      const fields = header.fields;
+      if (fields.length !== row.length || fields.length > 12) {
+        header = null;
+        continue;
+      }
+      if (!header.separator) {
+        if (row.every((token) => /^:?-{3,}:?$/.test(token))) {
+          header.separator = true;
+          if (charts.length && ["year", "period", "date"].includes(key(fields[0]))) {
+            header.chart = charts.find((b) => line.from >= b.from && line.from <= b.to);
+            tables.push(header);
+          }
+        } else header = null;
+        continue;
+      }
+      const names = fields.map(key), column = (k) => row[names.indexOf(k)];
+      if (new Set(names).size !== names.length) continue;
+      if (header.rows.length < 500) header.rows.push({ cells: row, line });
+      if (names.includes("status") && names.filter((n) => ["id", "requirement", "requirement id"].includes(n)).length === 1) {
+        const id = reference(column("requirement id") ?? column("requirement") ?? column("id"));
+        const value = column("status");
+        if (requirement.test(id)) requirements.set(
+          id,
+          requirements.has(id) || !statuses.has(key(value)) ? null : { value, line }
+        );
+      }
+      if (names.includes("metric") && names.includes("actual") && names.every((n) => ["metric", "period", "year", "actual", "target"].includes(n))) {
+        if (names.includes("period") && names.includes("year")) continue;
+        const when = column("period") ?? column("year") ?? "";
+        if (!when && (names.includes("period") || names.includes("year"))) continue;
+        remember(column("metric"), when, column("actual"), line);
+      } else if (["period", "year"].includes(names[0]) && period.test(row[0])) {
+        for (let i = 1; i < row.length; i++) remember(fields[i], row[0], row[i], line);
+      }
+      continue;
+    }
+    if (s.length > 200 || !/\d/.test(s)) continue;
+    const clean = s.replace(/^#{1,6}\s+|^[-*+] /, "").replaceAll("**", "").replace(/\s+\{[^{}]+\}$/, "");
+    const status = /^(?:Requirement )?(\[?[A-Z][A-Z0-9_]{1,24}-\d{1,12}\]?(?:\([^)]+\))?) (?:is|has status) ([a-zA-Z ]+)[.!]?$/.exec(clean);
+    if (status && statuses.has(key(status[2]))) claims.push({ id: reference(status[1]), value: status[2], line });
+    const match = /^([\p{L}][\p{L}\p{N} -]{0,60}?) (?:is|reached|fell to|rose to|stands at|was) ([+-]?\d+(?:\.\d+)?(?:%| [a-z]+))(?: in ([Q0-9 ]+))?[.!]?$/iu.exec(clean);
+    if (match && scalar.test(match[2])) claims.push({ line, name: match[1], value: match[2], when: match[3] || "" });
+  }
+  for (const claim of claims) {
+    if (issues.length >= 20) break;
+    if (claim.id) {
+      const entry = requirements.get(claim.id);
+      if (entry && key(entry.value) !== key(claim.value)) issues.push({
+        line: claim.line,
+        other: entry.line,
+        message: claim.id + " is " + claim.value + " here and " + entry.value + " in the status table on line " + (entry.line.index + 1) + "."
+      });
+      continue;
+    }
+    const record = records.get(key(claim.name) + "|" + key(claim.when));
+    if (!record) continue;
+    const [, a, u] = scalar.exec(record.value), [, b, v] = scalar.exec(claim.value);
+    if (u.toLowerCase() !== v.toLowerCase() || Number(a) === Number(b)) continue;
+    issues.push({
+      line: claim.line,
+      other: record.line,
+      message: claim.name + (claim.when ? " in " + claim.when : "") + " is " + claim.value + " here and " + record.value + " in the table on line " + (record.line.index + 1) + "."
+    });
+    if (issues.length === 20) break;
+  }
+  freshness(tables, issues);
+  return issues;
 }
 
 // src/check.mjs
@@ -4501,25 +4641,25 @@ function orgCheck(source) {
 function evidenceMismatch(lines, heading2) {
   const rows = lines.filter((line) => /^\s*\|/.test(line.text));
   if (rows.length !== 3 || rows[2].index !== rows[0].index + 2 || !/^\s*\|(?:\s*:?-{3,}:?\s*\|){3}\s*$/.test(rows[1].text)) return;
-  const cells = (line) => line.text.trim().slice(1, -1).split("|").map((s) => s.trim().replace(/^\*\*(.*)\*\*$/, "$1"));
+  const cells2 = (line) => line.text.trim().slice(1, -1).split("|").map((s) => s.trim().replace(/^\*\*(.*)\*\*$/, "$1"));
   if (!rows.every((row) => row.text.trim().endsWith("|"))) return;
-  const fields = cells(rows[0]).map((s) => s.toLowerCase());
-  const values = cells(rows[2]);
+  const fields = cells2(rows[0]).map((s) => s.toLowerCase());
+  const values = cells2(rows[2]);
   if (fields.length !== 3 || values.length !== 3 || !["metric", "actual", "target"].every((k) => fields.includes(k))) return;
-  const [label, actual, target] = ["metric", "actual", "target"].map((k) => values[fields.indexOf(k)]);
-  if (!/^[\p{L}][\p{L}\p{N} -]{0,60}$/u.test(label) || ![actual, target].every((v) => /^\d+(?:\.\d+)?%$/.test(v))) return;
+  const [label2, actual, target] = ["metric", "actual", "target"].map((k) => values[fields.indexOf(k)]);
+  if (!/^[\p{L}][\p{L}\p{N} -]{0,60}$/u.test(label2) || ![actual, target].every((v) => /^\d+(?:\.\d+)?%$/.test(v))) return;
   const actualNumber = parseFloat(actual), targetNumber = parseFloat(target);
-  const metric = label.toLowerCase();
+  const metric = label2.toLowerCase();
   for (const line of [heading2, ...lines]) {
     const statement = line.text.replace(/^#{2,3}\s+/, "").replaceAll("**", "").trim();
     const match = /^([\p{L}][\p{L}\p{N} -]{0,60}?)\s+(?:reached|was|is|stands at|rose to|fell to)\s+(\d+(?:\.\d+)?%)(?:[.!]|\s+\{[^}]+\})?$/iu.exec(statement);
     if (match && match[1].toLowerCase() === metric && parseFloat(match[2]) !== actualNumber)
-      return { line, text: label + " is " + match[2] + " here, but the table lists " + actual + " as actual and " + target + " as target." };
+      return { line, text: label2 + " is " + match[2] + " here, but the table lists " + actual + " as actual and " + target + " as target." };
     const comparison = /^([\p{L}][\p{L}\p{N} -]{0,60}?) (?:is |was |came in )?(above|below|cleared|exceeded) (?:the )?(\d+(?:\.\d+)?%) target[.!]?$/u.exec(statement.toLowerCase());
     if (!comparison || ![metric, "we", "the pilot"].includes(comparison[1]) || parseFloat(comparison[3]) !== targetNumber) continue;
     if (comparison[2] === "cleared" && !["accuracy", "coverage", "uptime", "completion rate"].includes(metric)) continue;
     if (comparison[2] === "below" ? actualNumber >= targetNumber : actualNumber <= targetNumber)
-      return { line, text: "Check the conclusion against the table: " + label + " is " + actual + " with a target of " + target + "." };
+      return { line, text: "Check the conclusion against the table: " + label2 + " is " + actual + " with a target of " + target + "." };
   }
 }
 function checkDeck(source, org = false, measured = []) {
@@ -4547,13 +4687,13 @@ function checkDeck(source, org = false, measured = []) {
     if (line.literal) continue;
     const fence = FENCE.exec(line.text);
     if (!fence) continue;
-    const label = fence[2].replace(/[ \t]*:{3,}$/, "");
-    if (label) {
-      const role = /(?:^|[.{\s])([a-z][a-z-]*)\b/.exec(label)?.[1] || "block";
-      const attrs = Object.fromEntries([...label.matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)'|(\S+?))(?=[\s}]|$)/g)].map((match) => [match[1], match[2] ?? match[3] ?? match[4]]));
+    const label2 = fence[2].replace(/[ \t]*:{3,}$/, "");
+    if (label2) {
+      const role = /(?:^|[.{\s])([a-z][a-z-]*)\b/.exec(label2)?.[1] || "block";
+      const attrs = Object.fromEntries([...label2.matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)'|(\S+?))(?=[\s}]|$)/g)].map((match) => [match[1], match[2] ?? match[3] ?? match[4]]));
       const block = {
         role,
-        label,
+        label: label2,
         attrs,
         width: fence[1].length,
         from: line.from,
@@ -4612,16 +4752,16 @@ function checkDeck(source, org = false, measured = []) {
       "The settings block at the top starts with `---` but never ends, so the settings are read as slide text.",
       "Add a line with just `---` after the last setting."
     );
-  for (const key of BOOLEANS) {
-    const setting = settings[key];
+  for (const key2 of BOOLEANS) {
+    const setting = settings[key2];
     if (setting && /^['"]/.test(setting.raw)) add(
       "setting-quoted",
       "problem",
       setting.line.from,
-      `The setting \`${key}\` must be true or false without quotation marks.`,
-      `Write \`${key}: ${setting.value}\`.`,
-      /^(true|false)$/.test(setting.value) ? { label: "Remove quotes", changes: [{ from: setting.line.from, to: setting.line.to, insert: `${key}: ${setting.value}` }] } : void 0,
-      key.startsWith("slide-") ? "slides" : "both"
+      `The setting \`${key2}\` must be true or false without quotation marks.`,
+      `Write \`${key2}: ${setting.value}\`.`,
+      /^(true|false)$/.test(setting.value) ? { label: "Remove quotes", changes: [{ from: setting.line.from, to: setting.line.to, insert: `${key2}: ${setting.value}` }] } : void 0,
+      key2.startsWith("slide-") ? "slides" : "both"
     );
   }
   if (settings["slide-layout"] && !["default", "structured", "title-claim"].includes(layout))
@@ -4782,7 +4922,7 @@ function checkDeck(source, org = false, measured = []) {
     );
   }
   if (needsLayout) {
-    const key = settings["slide-layout"];
+    const key2 = settings["slide-layout"];
     const settingsClose = lines.findLast((line) => line.from < settingsEnd && /^(---|\.\.\.)[ \t]*$/.test(line.text));
     add(
       "layout-off",
@@ -4790,7 +4930,7 @@ function checkDeck(source, org = false, measured = []) {
       needsLayout.from,
       `This deck uses ${title(needsLayout.role)}, but the slide layout is not switched on, so the parts will not be arranged.`,
       "Add `slide-layout: structured` to the settings at the top of the file.",
-      key ? void 0 : { label: "Switch on layout", changes: [settingsEnd ? { from: settingsClose.from, to: settingsClose.from, insert: "slide-layout: structured\n" } : { from: 0, to: 0, insert: "---\nslide-layout: structured\n---\n\n" }] }
+      key2 ? void 0 : { label: "Switch on layout", changes: [settingsEnd ? { from: settingsClose.from, to: settingsClose.from, insert: "slide-layout: structured\n" } : { from: 0, to: 0, insert: "---\nslide-layout: structured\n---\n\n" }] }
     );
   }
   for (const block of blocks) {
@@ -4856,8 +4996,8 @@ function checkDeck(source, org = false, measured = []) {
             return;
           }
           const claimLine = lineOf(claim.from).from;
-          const content2 = lines.some((line) => line.from >= from && line.from < claimLine && !blank(line) && !claims.some((other) => line.from >= other.from && line.from < (other.to ?? other.from + 1)) && !enclosing(line.from)?.opaque && !blocks.some((block) => block.opaque && block.open === line.index) && !(line.literal && /^\s*<!--/.test(line.text)));
-          if (!index && !content2) return;
+          const content3 = lines.some((line) => line.from >= from && line.from < claimLine && !blank(line) && !claims.some((other) => line.from >= other.from && line.from < (other.to ?? other.from + 1)) && !enclosing(line.from)?.opaque && !blocks.some((block) => block.opaque && block.open === line.index) && !(line.literal && /^\s*<!--/.test(line.text)));
+          if (!index && !content3) return;
           add(
             "claim-extra",
             heading2 ? "tip" : "problem",
@@ -4903,8 +5043,8 @@ function checkDeck(source, org = false, measured = []) {
     if (arranged && base !== scope.heading.label && previousTitle && base.toLowerCase() === previousTitle.toLowerCase() && /^ {0,3}##\s/.test(headingLine.text) && !attributes && !previousAttributes) {
       const next = lines[headingLine.index + 1];
       const repeated = next && /^ {0,3}###\s/.test(next.text) && next.text === previousClaim;
-      const end = repeated ? next : headingLine, newline = source.includes("\r\n") ? "\r\n" : "\n";
-      const before = lines[headingLine.index - 1], after = lines[end.index + 1];
+      const end2 = repeated ? next : headingLine, newline = source.includes("\r\n") ? "\r\n" : "\n";
+      const before = lines[headingLine.index - 1], after = lines[end2.index + 1];
       add(
         "title-continued",
         "tip",
@@ -4913,7 +5053,7 @@ function checkDeck(source, org = false, measured = []) {
         "Replace this heading with a line containing only `---`.",
         { label: "Use a slide break", changes: [{
           from: headingLine.from,
-          to: end.from + end.text.length,
+          to: end2.from + end2.text.length,
           insert: (before && !blank(before) ? newline : "") + "---" + (after && !blank(after) ? newline : "")
         }] }
       );
@@ -4968,13 +5108,13 @@ function checkDeck(source, org = false, measured = []) {
     );
     for (let index = 0; index < body.length; index++) {
       if (body[index].literal || !/^\s*\|/.test(body[index].text)) continue;
-      let end = index;
-      while (body[end + 1] && body[end + 1].index === body[end].index + 1 && /^\s*\|/.test(body[end + 1].text)) end++;
-      const rows = end - index - 1, columns = body[index].text.trim().replace(/^\||\|$/g, "").split("|").length;
-      const tableLines = body.slice(index, end + 1);
+      let end2 = index;
+      while (body[end2 + 1] && body[end2 + 1].index === body[end2].index + 1 && /^\s*\|/.test(body[end2 + 1].text)) end2++;
+      const rows = end2 - index - 1, columns = body[index].text.trim().replace(/^\||\|$/g, "").split("|").length;
+      const tableLines = body.slice(index, end2 + 1);
       const parent = enclosing(body[index].from);
-      const plainWrap = parent?.role === "content-table" && !parent.parent && parent.open === body[index].index - 1 && parent.close === body[end].index + 1 && /^:{3,}\s*content-table\s*$/.test(lines[parent.open].text);
-      const safe = structured && rows >= 2 && rows <= 500 && columns >= 2 && columns <= 6 && (!parent || plainWrap) && tableLines.every((l) => /^\|.*\|\s*$/.test(l.text) && l.text.trim().split("|").length === columns + 2) && /^\|(?:\s*:?-{3}:?\s*\|)+\s*$/.test(tableLines[1].text) && !/[{^]/.test(body[index].text) && !/^\s*:(?!:)/.test(lines[body[end].index + 1]?.text || "");
+      const plainWrap = parent?.role === "content-table" && !parent.parent && parent.open === body[index].index - 1 && parent.close === body[end2].index + 1 && /^:{3,}\s*content-table\s*$/.test(lines[parent.open].text);
+      const safe = structured && rows >= 2 && rows <= 500 && columns >= 2 && columns <= 6 && (!parent || plainWrap) && tableLines.every((l) => /^\|.*\|\s*$/.test(l.text) && l.text.trim().split("|").length === columns + 2) && /^\|(?:\s*:?-{3}:?\s*\|)+\s*$/.test(tableLines[1].text) && !/[{^]/.test(body[index].text) && !/^\s*:(?!:)/.test(lines[body[end2].index + 1]?.text || "");
       const fit = measured.some((f) => f.code === "rendered-fit" && f.from === scope.heading.from);
       if (!parent?.attrs["split-after"] && (rows > 10 || columns > 6 || safe && (fit || tableLines.reduce((n, l) => n + l.text.length, 0) > 600))) {
         add(
@@ -4989,12 +5129,43 @@ function checkDeck(source, org = false, measured = []) {
         if (safe) findings.at(-1).splitTable = {
           rows,
           from: body[index].from,
-          to: body[end].from + body[end].text.length,
+          to: body[end2].from + body[end2].text.length,
           opener: plainWrap ? { from: parent.from, to: parent.from + lines[parent.open].text.length } : null
         };
       }
-      index = end;
+      index = end2;
     }
+  }
+  const end = parsed.exportEnd?.from ?? source.length;
+  const excluded = blocks.filter((block) => block.opaque || ["source", "sources", "comment", "notes"].includes(block.role));
+  const visible = (line) => line.from >= settingsEnd && line.from < end && !line.literal && !excluded.some((block) => line.from >= block.from && line.from <= block.to);
+  const content2 = lines.filter(visible);
+  for (const { line, other, message } of evidenceReview(content2, blocks.filter((b) => b.role === "chart"))) {
+    const existing = findings.find((f) => f.code === "evidence-mismatch" && f.from === line.from);
+    if (existing) existing.related = other.from;
+    else {
+      add("evidence-mismatch", "tip", line.from, message, "Check that these refer to the same period and scope.");
+      findings.at(-1).related = other.from;
+    }
+  }
+  const ids = /* @__PURE__ */ new Map();
+  for (const line of content2) {
+    if (!/^ {0,3}#{1,6} /.test(line.text)) continue;
+    const id = /\{(?:[^{}]*\s)?#([\w:.-]+)(?:\s[^{}]*)?\}\s*$/.exec(line.text)?.[1];
+    if (!id) continue;
+    if (!ids.has(id)) {
+      ids.set(id, line);
+      continue;
+    }
+    const earlier = ids.get(id);
+    add(
+      "duplicate-target",
+      "tip",
+      line.from,
+      "Two headings share the link #" + id + " (first on line " + (earlier.index + 1) + ").",
+      "Give the second heading a different link and check any references to it."
+    );
+    findings.at(-1).related = earlier.from;
   }
   return findings.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "problem" ? -1 : 1) || a.from - b.from);
 }
@@ -5154,13 +5325,13 @@ function moveDestinations(model, from, query = "") {
   const rank = (target) => normalize(target.label).includes(phrase) ? 2 : normalize(`${target.context} ${target.claim}`).includes(phrase) ? 1 : 0;
   const sectionName = (node) => `Section ${model.sections.indexOf(node) + 1}: ${node.label}`;
   return model.nodes.filter((n) => n.from !== from && (n.kind === "section" || source.kind === "slide" && n.kind === "slide")).map((node) => {
-    const label = node.kind === "section" ? sectionName(node) : `${node.number}. ${node.label}`;
+    const label2 = node.kind === "section" ? sectionName(node) : `${node.number}. ${node.label}`;
     const context = node.kind === "section" ? `${node.children.filter((n) => n.kind === "slide").length} slides` : node.parent ? sectionName(node.parent) : "No section";
     const claim = (node.claims || []).map((c) => c.label).join(" / ");
     return {
       from: node.from,
       kind: node.kind,
-      label,
+      label: label2,
       context,
       claim,
       placements: source.kind === "slide" && node.kind === "section" ? [["start", "At start of section"], ["inside", "At end of section"]] : [["before", `Before this ${node.kind}`], ["after", `After this ${node.kind}`]]
@@ -5222,16 +5393,16 @@ function storyRequest(request) {
     return utf[value];
   };
   const model = storyModel(source, org);
-  const field = (node2) => ({ from: chars[node2.from], to: chars[node2.to], end: chars[node2.end], kind: node2.kind, label: node2.label });
+  const field2 = (node2) => ({ from: chars[node2.from], to: chars[node2.to], end: chars[node2.end], kind: node2.kind, label: node2.label });
   const serialize = () => ({ nodes: model.nodes.filter((n) => n.kind !== "claim").map((node2) => ({
-    ...field(node2),
+    ...field2(node2),
     parent: node2.parent ? chars[node2.parent.from] : null,
     number: node2.number || null,
     title: titleRange(source, node2, org).text,
     empty: !!node2.empty,
     continuations: node2.continuations,
-    claims: (node2.claims || []).map(field),
-    takeaways: (node2.takeaways || []).map(field)
+    claims: (node2.claims || []).map(field2),
+    takeaways: (node2.takeaways || []).map(field2)
   })), sections: model.sections.length, slides: model.slides.length, unfinished: model.unfinished.length });
   if (action === "model") return serialize();
   const from = position(request.from ?? 0);
